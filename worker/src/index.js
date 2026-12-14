@@ -9,7 +9,7 @@ const POLL_TEXT = 'https://text.pollinations.ai/openai';
 const POLL_IMAGE = 'https://image.pollinations.ai/prompt/';
 // Authenticated API, used when the POLLINATIONS_TOKEN secret is set.
 const GEN_TEXT = 'https://gen.pollinations.ai/v1/chat/completions';
-const GEN_IMAGE = 'https://gen.pollinations.ai/image/';
+const GEN_IMAGES = 'https://gen.pollinations.ai/v1/images/generations';
 
 const SWEEP_MS = 60 * 1000;
 const SWEEP_SIZE = 5000;
@@ -124,24 +124,78 @@ async function pollText(body, env, cors) {
 
 const clamp = (v) => Math.min(2048, Math.max(64, Math.round(Number(v)) || 1024));
 
+const IMAGE_MODEL = /^[a-z0-9][a-z0-9.\-]*(\/[a-z0-9][a-z0-9.\-]*)?$/i;
+const DEFAULT_IMAGE_MODEL = 'black-forest-labs/flux.1-schnell';
+
+function sniffType(b) {
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
+  return 'image/png';
+}
+
+function imageResponse(bytes, type, cors) {
+  return new Response(bytes, { status: 200, headers: { 'Content-Type': type, ...cors } });
+}
+
+// Authenticated path: OpenAI-compatible generations endpoint (the GET /image
+// endpoint redirects, and fetch drops Authorization on cross-origin redirects).
+async function genImage(token, { prompt, width, height, seed, model }, cors) {
+  const payload = {
+    model: typeof model === 'string' && IMAGE_MODEL.test(model) ? model : DEFAULT_IMAGE_MODEL,
+    prompt,
+    size: `${clamp(width)}x${clamp(height)}`,
+    n: 1,
+    response_format: 'b64_json',
+  };
+  if (seed != null && Number.isFinite(Number(seed))) payload.seed = Math.trunc(Number(seed));
+  let upstream;
+  try {
+    upstream = await fetch(GEN_IMAGES, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    return json({ error: 'upstream' }, 502, cors);
+  }
+  const fail = () => json({ error: 'upstream', status: upstream.status }, 502, cors);
+  if (!upstream.ok) return fail();
+  let item;
+  try { item = (await upstream.json())?.data?.[0]; } catch { return fail(); }
+  if (typeof item?.b64_json === 'string' && item.b64_json) {
+    let bytes;
+    try { bytes = Uint8Array.from(atob(item.b64_json), (c) => c.charCodeAt(0)); } catch { return fail(); }
+    return imageResponse(bytes, sniffType(bytes), cors);
+  }
+  if (typeof item?.url === 'string' && item.url.startsWith('https://')) {
+    let img;
+    try { img = await fetch(item.url); } catch { return json({ error: 'upstream' }, 502, cors); }
+    const type = img.headers.get('content-type') ?? '';
+    if (!img.ok || !type.startsWith('image/')) return json({ error: 'upstream', status: img.status }, 502, cors);
+    return imageResponse(await img.arrayBuffer(), type, cors);
+  }
+  return fail();
+}
+
 async function pollImage(body, env, cors) {
   const token = env?.POLLINATIONS_TOKEN;
   const { prompt, width, height, seed, model } = body;
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > MAX_PROMPT) return json({ error: 'prompt' }, 400, cors);
+  if (token) return genImage(token, body, cors);
   const q = new URLSearchParams({ width: clamp(width), height: clamp(height) });
   if (seed != null && Number.isFinite(Number(seed))) q.set('seed', String(Math.trunc(Number(seed))));
-  if (typeof model === 'string' && /^[a-z0-9][a-z0-9.\-]*(\/[a-z0-9][a-z0-9.\-]*)?$/i.test(model)) q.set('model', model);
+  if (typeof model === 'string' && IMAGE_MODEL.test(model)) q.set('model', model);
   q.set('nologo', 'true');
   let upstream;
   try {
-    upstream = await fetch(`${token ? GEN_IMAGE : POLL_IMAGE}${encodeURIComponent(prompt)}?${q}`,
-      token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
+    upstream = await fetch(`${POLL_IMAGE}${encodeURIComponent(prompt)}?${q}`);
   } catch {
     return json({ error: 'upstream' }, 502, cors);
   }
   const type = upstream.headers.get('content-type') ?? '';
   if (!upstream.ok || !type.startsWith('image/')) return json({ error: 'upstream', status: upstream.status }, 502, cors);
-  return new Response(await upstream.arrayBuffer(), { status: 200, headers: { 'Content-Type': type, ...cors } });
+  return imageResponse(await upstream.arrayBuffer(), type, cors);
 }
 
 const ROUTES = {

@@ -232,18 +232,6 @@ test('pollinations text with token: gen host, Bearer header, token not in URL', 
   assert.deepEqual(JSON.parse(calls[0].init.body), req);
 });
 
-test('pollinations image with token: gen host, Bearer header, token not in URL', async () => {
-  mock(() => new Response(new Uint8Array([1]), { status: 200, headers: { 'content-type': 'image/png' } }));
-  const res = await postEnv(withToken, '/pollinations/image', { prompt: 'cat', width: 512, height: 512, seed: 3, model: 'flux' });
-  assert.equal(res.status, 200);
-  const u = new URL(calls[0].url);
-  assert.equal(u.origin + u.pathname, 'https://gen.pollinations.ai/image/cat');
-  assert.equal(u.searchParams.get('nologo'), 'true');
-  assert.equal(u.searchParams.get('width'), '512');
-  assert.equal(calls[0].init.headers.Authorization, 'Bearer POLL-TOKEN-ABC');
-  assert.ok(!calls[0].url.includes('POLL-TOKEN-ABC'));
-});
-
 test('without token the anonymous hosts are used and no Authorization is sent', async () => {
   mock((url) => (url.includes('/image/') || url.includes('/prompt/')
     ? new Response(new Uint8Array([1]), { status: 200, headers: { 'content-type': 'image/png' } })
@@ -255,15 +243,6 @@ test('without token the anonymous hosts are used and no Authorization is sent', 
   for (const c of calls) assert.ok(!JSON.stringify(c.init?.headers ?? {}).includes('Authorization'));
 });
 
-test('image non-image upstream reports status and never the token', async () => {
-  mock(() => new Response('denied', { status: 402, headers: { 'content-type': 'text/plain' } }));
-  const res = await postEnv(withToken, '/pollinations/image', { prompt: 'cat', width: 512, height: 512 });
-  assert.equal(res.status, 502);
-  const text = await res.text();
-  assert.deepEqual(JSON.parse(text), { error: 'upstream', status: 402 });
-  assert.ok(!text.includes('POLL-TOKEN-ABC'));
-});
-
 test('image model: vendor-prefixed accepted and URL-encoded; a/b/c and ../x rejected', async () => {
   mock(() => new Response(new Uint8Array([1]), { status: 200, headers: { 'content-type': 'image/png' } }));
   await post('/pollinations/image', { prompt: 'cat', width: 512, height: 512, model: 'black-forest-labs/flux.1-schnell' });
@@ -272,5 +251,67 @@ test('image model: vendor-prefixed accepted and URL-encoded; a/b/c and ../x reje
   for (const model of ['a/b/c', '../x', 'a/', '/b']) {
     await post('/pollinations/image', { prompt: 'cat', width: 512, height: 512, model });
     assert.equal(new URL(calls.at(-1).url).searchParams.has('model'), false, model);
+  }
+});
+
+const genJson = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json' } });
+const b64 = (bytes) => Buffer.from(bytes).toString('base64');
+const imgReq = (extra = {}) => ({ prompt: 'cat', width: 99999, height: 512, seed: 5, model: 'black-forest-labs/flux.1-schnell', ...extra });
+
+test('token image: POST to generations with Bearer and the expected body', async () => {
+  const png = [0x89, 0x50, 0x4e, 0x47, 1, 2];
+  mock(() => genJson({ data: [{ b64_json: b64(png) }] }));
+  const res = await postEnv(withToken, '/pollinations/image', imgReq());
+  assert.equal(res.status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://gen.pollinations.ai/v1/images/generations');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer POLL-TOKEN-ABC');
+  assert.ok(!calls[0].url.includes('POLL-TOKEN-ABC'));
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    model: 'black-forest-labs/flux.1-schnell', prompt: 'cat', size: '2048x512', n: 1, response_format: 'b64_json', seed: 5,
+  });
+  assert.equal(res.headers.get('access-control-allow-origin'), ORIGIN);
+  assert.ok(!(await res.clone().text()).includes('POLL-TOKEN-ABC'));
+});
+
+test('token image: b64 decoded to bytes with sniffed content type; bad model and missing seed use defaults', async () => {
+  const cases = [
+    [[0x89, 0x50, 0x4e, 0x47, 9], 'image/png'],
+    [[0xff, 0xd8, 0xff, 0xe0, 9], 'image/jpeg'],
+    [[0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50], 'image/webp'],
+    [[1, 2, 3], 'image/png'],
+  ];
+  for (const [bytes, type] of cases) {
+    mock(() => genJson({ data: [{ b64_json: b64(bytes) }] }));
+    const res = await postEnv(withToken, '/pollinations/image', { prompt: 'cat', width: 512, height: 512, model: '../x' });
+    assert.equal(res.headers.get('content-type'), type);
+    assert.deepEqual([...new Uint8Array(await res.arrayBuffer())], bytes);
+    const sent = JSON.parse(calls[0].init.body);
+    assert.equal(sent.model, 'black-forest-labs/flux.1-schnell');
+    assert.equal('seed' in sent, false);
+  }
+});
+
+test('token image: url variant is fetched without auth and passed through', async () => {
+  mock((url) => (url === 'https://cdn.example/i.jpg'
+    ? new Response(new Uint8Array([7, 8]), { status: 200, headers: { 'content-type': 'image/jpeg' } })
+    : genJson({ data: [{ url: 'https://cdn.example/i.jpg' }] })));
+  const res = await postEnv(withToken, '/pollinations/image', imgReq());
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'image/jpeg');
+  assert.deepEqual([...new Uint8Array(await res.arrayBuffer())], [7, 8]);
+  assert.equal(calls.length, 2);
+  assert.equal(JSON.stringify(calls[1].init ?? {}).includes('Authorization'), false);
+});
+
+test('token image: upstream error or missing image gives 502 with status, no token', async () => {
+  for (const [resp, status] of [[genJson({ error: 'x' }, 401), 401], [genJson({ data: [] }), 200], [genJson({ data: [{}] }), 200]]) {
+    mock(() => resp);
+    const res = await postEnv(withToken, '/pollinations/image', imgReq());
+    assert.equal(res.status, 502);
+    const text = await res.text();
+    assert.deepEqual(JSON.parse(text), { error: 'upstream', status });
+    assert.ok(!text.includes('POLL-TOKEN-ABC'));
   }
 });
