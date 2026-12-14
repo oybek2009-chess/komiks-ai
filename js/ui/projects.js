@@ -1,5 +1,5 @@
 import { listProjects, getProject, saveProject, deleteProject, saveImage } from '../store/db.js';
-import { createProject, parseProjectFile, uid } from '../core/project.js';
+import { createProject, parseProjectFile, uid, BAD_FILE_MESSAGE } from '../core/project.js';
 import { confirmDialog, toast } from './dialogs.js';
 
 function el(tag, props = {}, ...children) {
@@ -9,14 +9,19 @@ function el(tag, props = {}, ...children) {
   return e;
 }
 
-async function dataUrlToBlob(url) {
-  return (await fetch(url)).blob();
+function dataUrlToBlob(url) {
+  const comma = url.indexOf(',');
+  const mime = url.slice(5, url.indexOf(';'));
+  const bin = atob(url.slice(comma + 1));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
 }
 
 async function importFile(file) {
   const { project, images } = parseProjectFile(await file.text());
   const entries = [];
-  for (const [id, url] of images) entries.push([id, await dataUrlToBlob(url)]);
+  for (const [id, url] of images) entries.push([id, dataUrlToBlob(url)]); // decode all first; throws on bad base64
   for (const [id, blob] of entries) await saveImage(blob, id);
   await saveProject(project);
   return project;
@@ -82,7 +87,7 @@ export async function render(container, ctx) {
       toast(`"${project.name}" import qilindi`, 'ok');
       await refresh();
     } catch (e) {
-      toast(e?.message || "Fayl noto'g'ri formatda", 'error');
+      toast(e?.message === BAD_FILE_MESSAGE ? e.message : BAD_FILE_MESSAGE, 'error');
     }
   }
 

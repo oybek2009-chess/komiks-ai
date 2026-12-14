@@ -22,6 +22,7 @@ createServer(async (req, res) => {
     if (path.endsWith('/')) path += 'index.html';
     const file = normalize(join(ROOT, path));
     if (file !== ROOT && !file.startsWith(ROOT + sep)) { res.writeHead(403).end('Forbidden'); return; }
+    if (file.slice(ROOT.length).split(sep).includes('.git')) { res.writeHead(403).end('Forbidden'); return; }
     if (!(await stat(file)).isFile()) throw new Error('not a file');
     const body = await readFile(file);
     res.writeHead(200, { 'Content-Type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
@@ -29,4 +30,4 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
   }
-}).listen(PORT, () => console.log(`http://localhost:${PORT}/`));
+}).listen(PORT, '127.0.0.1', () => console.log(`http://127.0.0.1:${PORT}/`));

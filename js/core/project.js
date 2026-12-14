@@ -1,6 +1,8 @@
 import { DEFAULTS } from './defaults.js';
 
 const FORMAT = 'komiks-ai/1';
+export const DATA_URL = /^data:image\/[a-z0-9.+-]+;base64,/i;
+export const BAD_FILE_MESSAGE ="Fayl noto'g'ri formatda";
 const BAD = "Fayl noto'g'ri formatda";
 
 export function uid() {
@@ -41,6 +43,6 @@ export function parseProjectFile(text) {
     && data.images && typeof data.images === 'object' && !Array.isArray(data.images);
   if (!ok) throw new Error(BAD);
   const images = new Map(Object.entries(data.images));
-  for (const v of images.values()) if (typeof v !== 'string') throw new Error(BAD);
+  for (const v of images.values()) if (typeof v !== 'string' || !DATA_URL.test(v)) throw new Error(BAD);
   return { project: { ...data.project, id: uid() }, images };
 }

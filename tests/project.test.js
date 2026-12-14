@@ -27,3 +27,11 @@ for (const bad of ['{', '{"format":"other"}', '[]']) {
     assert.throws(() => parseProjectFile(bad), { message: BAD });
   });
 }
+
+test('parseProjectFile rejects non-data-URL image values', () => {
+  const mk = (v) => JSON.stringify({ format: 'komiks-ai/1', project: { name: 'x', pages: [], characters: [] }, images: { a: v } });
+  for (const v of ['http://evil.example/x.png', 'data:text/html;base64,AAA', 'data:image/png,AAA', '']) {
+    assert.throws(() => parseProjectFile(mk(v)), { message: BAD });
+  }
+  assert.equal(parseProjectFile(mk('data:image/png;base64,AAA')).images.get('a'), 'data:image/png;base64,AAA');
+});

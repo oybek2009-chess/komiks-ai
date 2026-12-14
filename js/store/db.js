@@ -44,10 +44,18 @@ export async function getProject(id) {
   return (await req(db.transaction('projects').objectStore('projects').get(id))) ?? null;
 }
 
+function putDone(store, value, key) {
+  return open().then((db) => new Promise((resolve, reject) => {
+    const t = db.transaction(store, 'readwrite');
+    t.objectStore(store).put(value, ...(key === undefined ? [] : [key]));
+    t.oncomplete = () => resolve();
+    t.onerror = t.onabort = () => reject(t.error);
+  }));
+}
+
 export async function saveProject(project) {
   project.updatedAt = Date.now();
-  const db = await open();
-  await req(db.transaction('projects', 'readwrite').objectStore('projects').put(project));
+  await putDone('projects', project);
   return project;
 }
 
@@ -66,14 +74,20 @@ export async function deleteProject(id) {
     t.onerror = t.onabort = () => reject(t.error);
   });
   for (const img of orphans) {
-    const u = urlCache.get(img);
-    if (u) { URL.revokeObjectURL(u); urlCache.delete(img); }
+    revokeCached(img);
   }
 }
 
+function revokeCached(id) {
+  const p = urlCache.get(id);
+  if (!p) return;
+  urlCache.delete(id);
+  p.then((u) => { if (u) URL.revokeObjectURL(u); }, () => {});
+}
+
 export async function saveImage(blob, id = uid()) {
-  const db = await open();
-  await req(db.transaction('images', 'readwrite').objectStore('images').put(blob, id));
+  await putDone('images', blob, id);
+  revokeCached(id);
   return id;
 }
 
@@ -82,11 +96,10 @@ export async function getImage(id) {
   return (await req(db.transaction('images').objectStore('images').get(id))) ?? null;
 }
 
-export async function imageURL(id) {
+export function imageURL(id) {
   if (urlCache.has(id)) return urlCache.get(id);
-  const blob = await getImage(id);
-  if (!blob) return null;
-  const url = URL.createObjectURL(blob);
-  urlCache.set(id, url);
-  return url;
+  const p = getImage(id).then((blob) => (blob ? URL.createObjectURL(blob) : null));
+  urlCache.set(id, p);
+  p.then((u) => { if (!u && urlCache.get(id) === p) urlCache.delete(id); }, () => { if (urlCache.get(id) === p) urlCache.delete(id); });
+  return p;
 }

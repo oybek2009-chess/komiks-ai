@@ -4,6 +4,7 @@ import * as script from './ui/script.js';
 import * as characters from './ui/characters.js';
 import * as style from './ui/style.js';
 import * as comic from './ui/comic.js';
+import { parseHash } from './core/route.js';
 import { toast } from './ui/dialogs.js';
 
 // Screen registry: later tasks replace the modules in js/ui/ (each exports render(container, ctx)).
@@ -23,15 +24,6 @@ export function navigate(screen, projectId) {
     ? `#/${screen}`
     : `#/p/${projectId}/${screen}`;
   if (location.hash === hash) renderRoute(); else location.hash = hash;
-}
-
-export function parseHash(hash) {
-  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-  if (parts[0] === 'settings') return { screen: 'settings' };
-  if (parts[0] === 'p' && parts[1] && screens[parts[2]] && parts[2] !== 'projects' && parts[2] !== 'settings') {
-    return { screen: parts[2], projectId: decodeURIComponent(parts[1]) };
-  }
-  return { screen: 'projects' };
 }
 
 let cleanup = null;

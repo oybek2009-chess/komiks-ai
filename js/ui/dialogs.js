@@ -13,7 +13,7 @@ export function toast(message, kind = 'info') {
   setTimeout(() => el.remove(), kind === 'error' ? 6000 : 3500);
 }
 
-export function confirmDialog(title, message, okLabel = 'OK') {
+export function confirmDialog(title, message, okLabel = 'OK', { danger = true } = {}) {
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
     overlay.className = 'overlay';
@@ -42,6 +42,6 @@ export function confirmDialog(title, message, okLabel = 'OK') {
     overlay.addEventListener('click', (e) => { if (e.target === overlay) done(false); });
     document.addEventListener('keydown', onKey);
     document.body.appendChild(overlay);
-    ok.focus();
+    (danger ? cancel : ok).focus();
   });
 }
