@@ -153,3 +153,51 @@ test('api key never appears in error messages', async () => {
   mock(() => new Response('bad key GKEY-123 supplied', { status: 401 }));
   await assert.rejects(gemini.generateText('p', { settings }), (e) => e.kind === 'auth' && !e.message.includes('GKEY-123'));
 });
+
+// --- abort / timeout propagation and body-read failures ---
+const fakeRes = (over) => ({ ok: true, status: 200, headers: new Headers(), ...over });
+
+test('combined signal reaches fetch and aborts with the caller', async () => {
+  mock(() => json({ choices: [{ message: { content: 'ok' } }] }));
+  const ac = new AbortController();
+  await openai.generateText('p', { settings, signal: ac.signal });
+  const sig = calls[0].init.signal;
+  assert.ok(sig instanceof AbortSignal);
+  assert.equal(sig.aborted, false);
+  ac.abort();
+  assert.equal(sig.aborted, true);
+});
+
+test('signal passed even without a caller signal (timeout only)', async () => {
+  mock(() => json({ choices: [{ message: { content: 'ok' } }] }));
+  await openai.generateText('p', { settings });
+  assert.ok(calls[0].init.signal instanceof AbortSignal);
+});
+
+test('caller abort during body read rethrows AbortError unchanged', async () => {
+  const ac = new AbortController();
+  const abortErr = new DOMException('aborted', 'AbortError');
+  mock(() => fakeRes({ json: async () => { ac.abort(); throw abortErr; } }));
+  await assert.rejects(openai.generateText('p', { settings, signal: ac.signal }), (e) => e === abortErr);
+  mock(() => fakeRes({ blob: async () => { ac.abort(); throw abortErr; } }));
+  await assert.rejects(pollinations.generateImage('p', { settings, rect, seed: 1, signal: ac.signal }), (e) => e === abortErr);
+});
+
+test('body-read timeout -> timeout kind', async () => {
+  mock(() => fakeRes({ json: async () => { throw new DOMException('t', 'TimeoutError'); } }));
+  await assert.rejects(gemini.generateText('p', { settings }), (e) => e instanceof ProviderError && e.kind === 'timeout');
+  mock(() => fakeRes({ blob: async () => { throw new DOMException('t', 'TimeoutError'); } }));
+  await assert.rejects(pollinations.generateImage('p', { settings, rect }), (e) => e.kind === 'timeout');
+});
+
+test('body-read TypeError -> network kind', async () => {
+  mock(() => fakeRes({ json: async () => { throw new TypeError('terminated'); } }));
+  await assert.rejects(openai.generateText('p', { settings }), (e) => e instanceof ProviderError && e.kind === 'network');
+  mock(() => fakeRes({ blob: async () => { throw new TypeError('terminated'); } }));
+  await assert.rejects(pollinations.generateImage('p', { settings, rect }), (e) => e.kind === 'network');
+});
+
+test('invalid JSON body -> blocked', async () => {
+  mock(() => new Response('not json', { status: 200 }));
+  await assert.rejects(openai.generateText('p', { settings }), (e) => e.kind === 'blocked');
+});

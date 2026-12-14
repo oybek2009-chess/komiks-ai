@@ -1,6 +1,6 @@
 import { DEFAULTS } from '../../core/defaults.js';
 import { imageSizeFor } from '../../core/layout.js';
-import { request, blocked, readJson } from './http.js';
+import { request, blocked, readJson, readBlob } from './http.js';
 
 const ID = 'pollinations';
 
@@ -35,7 +35,7 @@ export default {
     if (seed != null) q.set('seed', seed);
     const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?${q}`;
     const res = await request(ID, url, { method: 'GET', headers: authHeaders(settings) }, { signal, secrets: [token(settings)] });
-    const blob = await res.blob();
+    const blob = await readBlob(res);
     if (!blob.size) throw blocked(ID, 'empty image');
     return blob;
   },

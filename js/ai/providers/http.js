@@ -8,6 +8,19 @@ function scrub(text, secrets) {
   return out;
 }
 
+const contexts = new WeakMap();
+
+// Maps a fetch/body-read failure to the required error: caller abort is
+// rethrown unchanged, timeout -> 'timeout', anything else -> 'network'.
+function failure(err, provider, signal, timeout) {
+  if (signal?.aborted) return err;
+  if (err?.name === 'TimeoutError' || timeout.aborted) {
+    return new ProviderError(`${provider}: timeout`, { provider, kind: 'timeout' });
+  }
+  if (err?.name === 'AbortError') return err;
+  return new ProviderError(`${provider}: network error`, { provider, kind: 'network' });
+}
+
 // fetch with timeout, error classification and key scrubbing.
 // Returns the successful Response.
 export async function request(provider, url, init, { signal, secrets = [] } = {}) {
@@ -17,13 +30,9 @@ export async function request(provider, url, init, { signal, secrets = [] } = {}
   try {
     res = await fetch(url, { ...init, signal: combined });
   } catch (err) {
-    if (signal?.aborted) throw err;
-    if (err?.name === 'TimeoutError' || (err?.name === 'AbortError' && timeout.aborted)) {
-      throw new ProviderError(`${provider}: timeout`, { provider, kind: 'timeout' });
-    }
-    if (err?.name === 'AbortError') throw err;
-    throw new ProviderError(`${provider}: network error`, { provider, kind: 'network' });
+    throw failure(err, provider, signal, timeout);
   }
+  contexts.set(res, { provider, signal, timeout });
   if (!res.ok) {
     let body = '';
     try { body = await res.text(); } catch { /* ignore */ }
@@ -32,6 +41,18 @@ export async function request(provider, url, init, { signal, secrets = [] } = {}
     throw e;
   }
   return res;
+}
+
+// Reads a response body with the same abort/timeout/network classification
+// as request(). SyntaxError (bad JSON) is passed through for the caller.
+export async function readBody(res, read) {
+  const ctx = contexts.get(res);
+  try {
+    return await read(res);
+  } catch (err) {
+    if (err instanceof SyntaxError || !ctx) throw err;
+    throw failure(err, ctx.provider, ctx.signal, ctx.timeout);
+  }
 }
 
 export function blocked(provider, why) {
@@ -53,5 +74,12 @@ export async function blobToB64(blob) {
 }
 
 export async function readJson(res, provider) {
-  try { return await res.json(); } catch { throw blocked(provider, 'invalid response'); }
+  try {
+    return await readBody(res, (r) => r.json());
+  } catch (err) {
+    if (err instanceof SyntaxError) throw blocked(provider, 'invalid response');
+    throw err;
+  }
 }
+
+export const readBlob = (res) => readBody(res, (r) => r.blob());
