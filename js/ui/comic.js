@@ -96,8 +96,10 @@ export async function render(container, ctx) {
       if (!panelIds) {
         const plan = confirmPlan(project, settings, PROVIDERS, mode);
         if (!(await confirmDialog(TITLES[mode], plan.message, 'Boshlash', { danger: false }))) return;
+        if (disposed || locked()) return;
       }
-      save.cancel();
+      await save.now();
+      if (disposed || locked()) return;
       abort = new AbortController();
       progress.hidden = false;
       status.textContent = '';

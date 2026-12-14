@@ -129,3 +129,19 @@ test('bubbleLayout: long Uzbek text shrinks to fit, lines stay in the bubble', (
   assert.equal(huge.fontPx, 10);
   assert.equal(huge.overflow, true);
 });
+
+test('imageCount adds reference sheets for characters without an image', () => {
+  const p = { ...proj(['done', 'empty', 'error']), characters: [{ refImageId: null }, { refImageId: 'x' }, {}] };
+  assert.equal(imageCount(p, 'all'), 10);
+  assert.equal(imageCount(p, 'missing'), 4);
+  assert.equal(imageCount(p, 'images'), 5);
+  assert.equal(imageCount(p, 'images', { sheets: false }), 3);
+});
+
+test('confirmPlan with reviewBeforeImages: stops after split, no paid line', () => {
+  const plan = confirmPlan({ ...proj([], 6), reviewBeforeImages: true }, settings, providers, 'all');
+  assert.match(plan.message, /to'xtaydi/);
+  assert.doesNotMatch(plan.message, /pullik/);
+  assert.equal(plan.paid, null);
+  assert.match(confirmPlan({ ...proj([], 6), reviewBeforeImages: true }, settings, providers, 'images').message, /pullik/);
+});

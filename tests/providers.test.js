@@ -114,26 +114,51 @@ test('openai missing image -> blocked; text json mode', async () => {
   assert.equal(body.model, 'ot');
 });
 
-test('pollinations image URL has seed and nologo, no auth without token', async () => {
+const tokSettings = { ...settings, keys: { ...settings.keys, pollinations: 'TOK' } };
+
+test('pollinations image with token: gen endpoint, seed, nologo, Bearer header', async () => {
   mock(() => new Response(new Blob(['IMG'], { type: 'image/jpeg' }), { status: 200, headers: { 'content-type': 'image/jpeg' } }));
-  const b = await pollinations.generateImage('a cat & dog', { settings, refs: [new Blob(['x'])], rect, seed: 42 });
+  const b = await pollinations.generateImage('a cat & dog', { settings: tokSettings, refs: [new Blob(['x'])], rect, seed: 42 });
   assert.equal(await b.text(), 'IMG');
   const u = calls[0].url;
-  assert.match(u, /^https:\/\/image\.pollinations\.ai\/prompt\/a%20cat%20%26%20dog\?/);
-  assert.match(u, /seed=42/);
-  assert.match(u, /nologo=true/);
-  assert.match(u, /model=pi/);
-  assert.match(u, /width=1024/);
-  assert.equal(calls[0].init.headers?.Authorization, undefined);
+  assert.match(u, /^https:\/\/gen\.pollinations\.ai\/image\/a%20cat%20%26%20dog\?/);
+  for (const re of [/seed=42/, /nologo=true/, /model=pi/, /width=1024/]) assert.match(u, re);
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer TOK');
+  assert.ok(!u.includes('TOK'));
 });
 
-test('pollinations token goes in header; text endpoint', async () => {
+test('pollinations image without token: auth error, no request', async () => {
+  mock(() => json({}));
+  await assert.rejects(pollinations.generateImage('x', { settings, rect }),
+    (e) => e instanceof ProviderError && e.kind === 'auth' && e.message === 'Pollinations rasm uchun token kerak');
+  assert.equal(calls.length, 0);
+});
+
+test('pollinations text without token: anonymous GET, json flag', async () => {
+  mock(() => new Response('plain answer', { status: 200 }));
+  assert.equal(await pollinations.generateText('salom dunyo', { settings }), 'plain answer');
+  assert.equal(calls[0].url, 'https://gen.pollinations.ai/text/salom%20dunyo');
+  assert.equal(calls[0].init.method, 'GET');
+  assert.equal(calls[0].init.headers, undefined);
+  await pollinations.generateText('p', { settings, json: true });
+  assert.equal(calls[1].url, 'https://gen.pollinations.ai/text/' + encodeURIComponent('p\n\nRespond with valid JSON only.') + '?json=true');
+});
+
+test('pollinations text without token: too long -> badrequest, no request', async () => {
+  mock(() => new Response('x'));
+  await assert.rejects(pollinations.generateText('a'.repeat(7000), { settings }),
+    (e) => e instanceof ProviderError && e.kind === 'badrequest' && e.message === 'Matn juda uzun');
+  assert.equal(calls.length, 0);
+});
+
+test('pollinations text with token: chat completions with Bearer', async () => {
   mock(() => json({ choices: [{ message: { content: 'hello' } }] }));
-  const s = { ...settings, keys: { ...settings.keys, pollinations: 'TOK' } };
-  assert.equal(await pollinations.generateText('p', { settings: s, json: true }), 'hello');
-  assert.equal(calls[0].url, 'https://text.pollinations.ai/openai');
+  assert.equal(await pollinations.generateText('p', { settings: tokSettings, json: true }), 'hello');
+  assert.equal(calls[0].url, 'https://gen.pollinations.ai/v1/chat/completions');
   assert.equal(calls[0].init.headers.Authorization, 'Bearer TOK');
-  assert.deepEqual(JSON.parse(calls[0].init.body).response_format, { type: 'json_object' });
+  const body = JSON.parse(calls[0].init.body);
+  assert.equal(body.model, 'pt');
+  assert.deepEqual(body.response_format, { type: 'json_object' });
 });
 
 test('network TypeError -> network; timeout -> timeout; caller abort rethrown', async () => {
@@ -180,21 +205,21 @@ test('caller abort during body read rethrows AbortError unchanged', async () => 
   mock(() => fakeRes({ json: async () => { ac.abort(); throw abortErr; } }));
   await assert.rejects(openai.generateText('p', { settings, signal: ac.signal }), (e) => e === abortErr);
   mock(() => fakeRes({ blob: async () => { ac.abort(); throw abortErr; } }));
-  await assert.rejects(pollinations.generateImage('p', { settings, rect, seed: 1, signal: ac.signal }), (e) => e === abortErr);
+  await assert.rejects(pollinations.generateImage('p', { settings: tokSettings, rect, seed: 1, signal: ac.signal }), (e) => e === abortErr);
 });
 
 test('body-read timeout -> timeout kind', async () => {
   mock(() => fakeRes({ json: async () => { throw new DOMException('t', 'TimeoutError'); } }));
   await assert.rejects(gemini.generateText('p', { settings }), (e) => e instanceof ProviderError && e.kind === 'timeout');
   mock(() => fakeRes({ blob: async () => { throw new DOMException('t', 'TimeoutError'); } }));
-  await assert.rejects(pollinations.generateImage('p', { settings, rect }), (e) => e.kind === 'timeout');
+  await assert.rejects(pollinations.generateImage('p', { settings: tokSettings, rect }), (e) => e.kind === 'timeout');
 });
 
 test('body-read TypeError -> network kind', async () => {
   mock(() => fakeRes({ json: async () => { throw new TypeError('terminated'); } }));
   await assert.rejects(openai.generateText('p', { settings }), (e) => e instanceof ProviderError && e.kind === 'network');
   mock(() => fakeRes({ blob: async () => { throw new TypeError('terminated'); } }));
-  await assert.rejects(pollinations.generateImage('p', { settings, rect }), (e) => e.kind === 'network');
+  await assert.rejects(pollinations.generateImage('p', { settings: tokSettings, rect }), (e) => e.kind === 'network');
 });
 
 test('invalid JSON body -> blocked', async () => {

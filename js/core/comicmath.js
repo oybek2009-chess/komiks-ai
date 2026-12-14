@@ -56,15 +56,23 @@ export function paidProviderFor(settings, providers, mode) {
   return pool.find((p) => p.paid) ?? null;
 }
 
-export function imageCount(project, mode) {
+// Images a run will draw: panels plus reference sheets for characters without one
+// (sheets are skipped only for a single-panel redraw, pass {sheets:false}).
+export function imageCount(project, mode, { sheets = true } = {}) {
   const panels = (project.pages ?? []).flatMap((pg) => pg.panels ?? []);
-  if (mode === 'missing') return panels.filter((p) => p.status !== 'done').length;
-  if (mode === 'all') return project.panelCountTarget;
-  return panels.length;
+  let n;
+  if (mode === 'missing') n = panels.filter((p) => p.status !== 'done').length;
+  else if (mode === 'all') n = project.panelCountTarget;
+  else n = panels.length;
+  if (sheets) n += (project.characters ?? []).filter((c) => !c.refImageId).length;
+  return n;
 }
 
 // Text for the pre-run confirm dialog.
 export function confirmPlan(project, settings, providers, mode) {
+  if (mode === 'all' && project.reviewBeforeImages) {
+    return { count: 0, paid: null, message: "Ssenariy kadrlarga bo'linadi va shu yerda to'xtaydi: rasmlar keyin chiziladi." };
+  }
   const count = imageCount(project, mode);
   const lines = [`${count} ta rasm chiziladi.`];
   if (mode === 'all' && (project.pages ?? []).some((pg) => pg.panels?.length)) {

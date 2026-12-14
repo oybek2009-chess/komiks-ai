@@ -9,7 +9,7 @@ import { el, field, projectScreen } from './common.js';
 export function render(container, ctx) {
   return projectScreen(container, ctx, 'Ssenariy', (root, project, save) => {
     const idea = el('textarea', { rows: 3, value: project.idea ?? '', placeholder: "Komiks g'oyasini yozing..." });
-    const script = el('textarea', { rows: 14, value: project.script ?? '', placeholder: 'Ssenariy matni...' });
+    const script = el('textarea', { rows: 12, value: project.script ?? '', placeholder: 'Ssenariy matni...' });
     const count = el('input', { type: 'number', min: 1, max: 24, value: project.panelCountTarget ?? 8 });
     const template = el('select');
     for (const n of DEFAULTS.templates) template.append(el('option', { value: n, textContent: `${n} kadr`, selected: n === project.defaultTemplate }));

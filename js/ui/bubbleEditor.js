@@ -51,24 +51,26 @@ export function mountBubble(panelEl, d, rect, { isLocked, onChange }) {
     if (isLocked()) return;
     e.preventDefault();
     e.stopPropagation();
-    const pr = panelEl.getBoundingClientRect();
+    const pw = panelEl.clientWidth, ph = panelEl.clientHeight;
     const start = { x: d.x, y: d.y, w: d.w, h: d.h };
     const sx = e.clientX, sy = e.clientY;
     const target = e.currentTarget;
     target.setPointerCapture(e.pointerId);
     const move = (ev) => {
-      Object.assign(d, apply(start, toFraction(ev.clientX - sx, pr.width), toFraction(ev.clientY - sy, pr.height)));
+      Object.assign(d, apply(start, toFraction(ev.clientX - sx, pw), toFraction(ev.clientY - sy, ph)));
       draw();
     };
     const up = () => {
       target.removeEventListener('pointermove', move);
       target.removeEventListener('pointerup', up);
       target.removeEventListener('pointercancel', up);
+      target.removeEventListener('lostpointercapture', up);
       onChange();
     };
     target.addEventListener('pointermove', move);
     target.addEventListener('pointerup', up);
     target.addEventListener('pointercancel', up);
+    target.addEventListener('lostpointercapture', up);
   }
 
   box.addEventListener('pointerdown', (e) => track(e, moveBox));
