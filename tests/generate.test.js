@@ -105,11 +105,9 @@ test('provider exhausted at panel 3 -> panels 3+ use next provider', async () =>
 });
 
 test('all providers failing at panel 2 -> panel 1 done, rest error, failed === n-1', async () => {
-  const bad = (id, i) => { if (i >= 2) throw err(id, 'auth'); return new Blob(['x']); };
   let total = 0;
   const imageFn = (id) => { total++; if (total >= 2) throw err(id, 'auth'); return new Blob(['x']); };
   const e = env({ providers: [fake('gemini', { paid: true, imageFn }), fake('pollinations', { imageFn })] });
-  void bad;
   const { project, failed } = await generateComic(e.project, e.opts);
   const ps = allPanels(project);
   assert.equal(failed, 4);
@@ -117,21 +115,6 @@ test('all providers failing at panel 2 -> panel 1 done, rest error, failed === n
   assert.ok(ps.slice(1).every((p) => p.status === 'error' && p.error));
   assert.equal(total, 1 + 2); // panel1 ok, panel2 tried on both providers, no further calls
   assert.equal(e.saved.at(-1).pages[0].panels[3].status, 'error');
-});
-
-test("mode 'missing' only generates non-done panels", async () => {
-  const e = env();
-  await generateComic(e.project, e.opts);
-  const ps = allPanels(e.project);
-  ps[1].status = 'error'; ps[1].imageId = null;
-  ps[3].status = 'error'; ps[3].imageId = null;
-  const before = e.providers[0].calls.length;
-  const ids = ps.map((p) => p.id);
-  const { project, failed } = await generateComic(e.project, { ...e.opts, mode: 'missing', providers: [fake('gemini', { paid: true }), fake('pollinations')] });
-  assert.equal(failed, 0);
-  assert.equal(before, 5);
-  assert.deepEqual(allPanels(project).map((p) => p.id), ids); // not re-split
-  assert.ok(allPanels(project).every((p) => p.status === 'done'));
 });
 
 test("mode 'missing' calls image gen only for error panels", async () => {
