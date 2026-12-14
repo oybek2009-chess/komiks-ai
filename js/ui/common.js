@@ -34,7 +34,7 @@ export async function projectScreen(container, ctx, title, build, variant = '') 
   const save = debounce(persist, 500);
   save.isDisposed = () => disposed;
   save.now = () => { save.cancel(); return persist(); };
-  const root = el('section', { className: `screen${variant ? ` screen-${variant}` : ''}` }, el('h1', { textContent: title }));
+  const root = el('section', { className: `screen${variant ? ` screen-${variant}` : ''}` }, screenTitle(title));
   container.replaceChildren(root);
   await build(root, project, save);
   return () => { save.flush(); disposed = true; };
@@ -57,3 +57,11 @@ export function chipGroup(label, options, current, onPick, { small = false, disa
   return group;
 }
 
+
+// Screen <h1> with its nav-order section number (rendered as a "/0N" prefix by CSS).
+const SECTION_NUMS = { Loyihalar: '01', Ssenariy: '02', Personajlar: '03', Uslub: '04', Komiks: '05', Sozlamalar: '06' };
+export function screenTitle(text) {
+  const h = el('h1', { textContent: text });
+  if (SECTION_NUMS[text]) h.dataset.num = SECTION_NUMS[text];
+  return h;
+}

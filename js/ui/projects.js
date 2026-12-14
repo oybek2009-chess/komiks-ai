@@ -3,7 +3,7 @@ import { createProject, parseProjectFile, uid, BAD_FILE_MESSAGE } from '../core/
 import { coverImageId, projectInitial } from '../core/uihelpers.js';
 import { downloadProjectJSON, withBusy } from '../export/export.js';
 import { confirmDialog, toast } from './dialogs.js';
-import { el } from './common.js';
+import { el, screenTitle } from './common.js';
 import { iconButton, busyTarget } from './icons.js';
 
 function dataUrlToBlob(url) {
@@ -24,19 +24,13 @@ async function importFile(file) {
   return project;
 }
 
-// Placeholder covers: a soft gradient and a varied height per project (stable by id).
-const GRADIENTS = [
-  ['#ffd6de', '#ffeccc'], ['#d8e9ff', '#eadfff'], ['#d3f2e4', '#eaf6cf'],
-  ['#ffe2cf', '#ffd5ea'], ['#e2e2ff', '#d2f1ff'], ['#f8e8c8', '#f4d3c8'],
-];
+// Placeholder covers (scanline initial, styled in CSS) with a varied height per project (stable by id).
 const RATIOS = ['3 / 4', '4 / 5', '1 / 1', '2 / 3'];
 const hash = (s) => Array.from(String(s)).reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7);
 
 function placeholder(p) {
   const h = hash(p.id);
-  const [a, b] = GRADIENTS[h % GRADIENTS.length];
   const ph = el('div', { className: 'pin-placeholder' }, el('span', { textContent: projectInitial(p.name) }));
-  ph.style.background = `linear-gradient(135deg, ${a}, ${b})`;
   ph.style.aspectRatio = RATIOS[(h >>> 3) % RATIOS.length];
   return ph;
 }
@@ -76,7 +70,7 @@ export async function render(container, ctx) {
     return el('article', { className: 'pin' }, media, actions,
       el('div', { className: 'pin-body' },
         el('h3', { textContent: p.name }),
-        el('p', { className: 'muted', textContent: `${p.pageCount} sahifa · ${p.panelCount} panel · ${new Date(p.updatedAt).toLocaleString('uz')}` })));
+        el('p', { className: 'muted', textContent: `${p.pageCount} sahifa / ${p.panelCount} panel / ${new Date(p.updatedAt).toLocaleString('uz')}` })));
   }
 
   async function refresh() {
@@ -139,7 +133,7 @@ export async function render(container, ctx) {
 
   root.append(
     el('div', { className: 'hero' },
-      el('h1', { textContent: 'Loyihalar' }),
+      screenTitle('Loyihalar'),
       el('div', { className: 'hero-form' },
         nameInput,
         el('button', { className: 'primary', textContent: 'Yaratish', onclick: create }),

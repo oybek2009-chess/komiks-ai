@@ -1,14 +1,20 @@
 import { loadSettings, saveSettings, normalizeOrder } from '../store/settings.js';
 import { toast } from './dialogs.js';
-import { el } from './common.js';
+import { el, screenTitle } from './common.js';
 import { icon, iconButton } from './icons.js';
 
 const LABELS = { server: 'Komiks server', gemini: 'Gemini', openai: 'OpenAI', pollinations: 'Pollinations' };
 
-const section = (title, ...children) => el('section', { className: 'card settings-card' }, el('h2', { textContent: title }), ...children);
+let sectionNo = 0;
+const section = (title, ...children) => {
+  const h = el('h2', { textContent: title });
+  h.dataset.num = String(++sectionNo).padStart(2, '0');
+  return el('section', { className: 'card settings-card' }, h, ...children);
+};
 
 export function render(container) {
   const s = loadSettings();
+  sectionNo = 0;
   const form = el('form', { className: 'settings' });
   form.addEventListener('submit', (e) => e.preventDefault());
 
@@ -105,5 +111,5 @@ export function render(container) {
   };
   form.append(keys, server, orderCard, models, general, el('div', { className: 'save-bar' }, save));
 
-  container.replaceChildren(el('section', { className: 'screen screen-settings' }, el('h1', { textContent: 'Sozlamalar' }), form));
+  container.replaceChildren(el('section', { className: 'screen screen-settings' }, screenTitle('Sozlamalar'), form));
 }
