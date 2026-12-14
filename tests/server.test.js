@@ -2,6 +2,7 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import server from '../js/ai/providers/server.js';
 import { ProviderError } from '../js/ai/errors.js';
+import { DEFAULT_PROXY_URL } from '../js/core/defaults.js';
 
 const realFetch = globalThis.fetch;
 let calls;
@@ -27,8 +28,8 @@ beforeEach(() => { calls = []; });
 afterEach(() => { globalThis.fetch = realFetch; });
 
 test('isConfigured follows proxyUrl; provider is free', () => {
-  assert.equal(server.isConfigured({ proxyUrl: '' }), false);
-  assert.equal(server.isConfigured({ proxyUrl: '  ' }), false);
+  assert.equal(server.isConfigured({ proxyUrl: '' }), Boolean(DEFAULT_PROXY_URL));
+  assert.equal(server.isConfigured({ proxyUrl: '  ' }), Boolean(DEFAULT_PROXY_URL));
   assert.equal(server.isConfigured({ proxyUrl: 'https://p.example' }), true);
   assert.equal(server.paid, false);
   assert.equal(server.id, 'server');
