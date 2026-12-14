@@ -115,3 +115,48 @@ test('(g) pollinations forced last', async () => {
   const r = await chain.run('text', async (p) => p.id);
   assert.equal(r.provider, 'gemini');
 });
+
+test('final error keeps provenance when nothing is attempted', async () => {
+  const { chain } = setup();
+  const fail = async (p) => { throw err(p.id, 'auth'); };
+  await assert.rejects(chain.run('text', fail));
+  await assert.rejects(chain.run('text', async () => 1), (e) => e.kind === 'auth' && e.provider === 'pollinations' && e.message === 'Hech bir xizmat ishlamadi');
+});
+
+test('concurrent runs ask confirmPaid once', async () => {
+  const providers = [fake('gemini'), fake('pollinations', { paid: false })];
+  let n = 0;
+  const chain = createChain({ providers, order: ['gemini'], settings: {}, sleep: async () => {},
+    confirmPaid: async () => { n++; await new Promise((r) => setImmediate(r)); return true; } });
+  await Promise.all([chain.run('text', async (p) => p.id), chain.run('text', async (p) => p.id)]);
+  assert.equal(n, 1);
+});
+
+test('throwing confirmPaid counts as decline', async () => {
+  const providers = [fake('gemini'), fake('pollinations', { paid: false })];
+  const chain = createChain({ providers, order: ['gemini'], settings: {}, sleep: async () => {},
+    confirmPaid: async () => { throw new Error('dialog failed'); } });
+  const r = await chain.run('text', async (p) => p.id);
+  assert.equal(r.provider, 'pollinations');
+});
+
+test('concurrent quota: second run does not retry after first exhausts', async () => {
+  const providers = [fake('gemini'), fake('openai')];
+  const releases = [];
+  const chain = createChain({ providers, order: ['gemini', 'openai'], settings: {}, confirmPaid: async () => true,
+    sleep: () => new Promise((r) => releases.push(r)) });
+  const calls = [];
+  const fn = async (p) => { calls.push(p.id); if (p.id === 'gemini') throw err('gemini', 'quota'); return p.id; };
+  const a = chain.run('text', fn);
+  const b = chain.run('text', fn);
+  const tick = () => new Promise((r) => setImmediate(r));
+  await tick();
+  assert.equal(releases.length, 2);
+  releases[0](); await tick();
+  assert.ok(chain.exhausted.has('gemini'));
+  releases[1]();
+  const [ra, rb] = await Promise.all([a, b]);
+  assert.equal(ra.provider, 'openai');
+  assert.equal(rb.provider, 'openai');
+  assert.equal(calls.filter((c) => c === 'gemini').length, 3);
+});

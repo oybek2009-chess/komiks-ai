@@ -8,12 +8,15 @@ export function createChain({ providers, order, settings, confirmPaid, onSwitch 
   if (byId.has('pollinations')) ids.push('pollinations');
   const exhausted = new Set();
   const confirmed = new Map();
+  let lastError = null;
 
   async function usable(p) {
     if (exhausted.has(p.id) || !p.isConfigured(settings)) return false;
     if (p.paid) {
-      if (!confirmed.has(p.id)) confirmed.set(p.id, !!(await confirmPaid(p)));
-      if (!confirmed.get(p.id)) { exhausted.add(p.id); return false; }
+      if (!confirmed.has(p.id)) {
+        confirmed.set(p.id, Promise.resolve().then(() => confirmPaid(p)).then((v) => !!v, () => false));
+      }
+      if (!(await confirmed.get(p.id))) { exhausted.add(p.id); return false; }
     }
     return true;
   }
@@ -33,9 +36,11 @@ export function createChain({ providers, order, settings, confirmPaid, onSwitch 
         } catch (e) {
           if (!(e instanceof ProviderError)) throw e;
           last = e;
+          lastError = e;
           if (e.kind === 'quota' && attempt === 0) {
             attempt++;
             await sleep(Math.min(e.retryAfter ?? 5, 20) * 1000);
+            if (exhausted.has(id)) break;
             continue;
           }
           if (e.kind !== 'blocked' && e.kind !== 'badrequest') exhausted.add(id);
@@ -43,7 +48,10 @@ export function createChain({ providers, order, settings, confirmPaid, onSwitch 
         }
       }
     }
-    throw new ProviderError('Hech bir xizmat ishlamadi', { provider: last?.provider ?? '', kind: last?.kind ?? 'server', retryAfter: last?.retryAfter ?? null });
+    const src = last ?? lastError;
+    const out = new ProviderError('Hech bir xizmat ishlamadi', { provider: src?.provider ?? '', kind: src?.kind ?? 'server', retryAfter: src?.retryAfter ?? null });
+    if (src) out.cause = src;
+    throw out;
   }
 
   return { run, exhausted };
