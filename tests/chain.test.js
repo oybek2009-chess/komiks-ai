@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ProviderError, classifyHttp } from '../js/ai/errors.js';
+import { createChain } from '../js/ai/chain.js';
+
+function fake(id, { paid = true, configured = true } = {}) {
+  return { id, name: id, paid, isConfigured: () => configured, generateText() {}, generateImage() {} };
+}
+function setup(over = {}) {
+  const providers = over.providers || [fake('gemini'), fake('openai'), fake('pollinations', { paid: false })];
+  const sleeps = [];
+  const confirms = [];
+  const switches = [];
+  const chain = createChain({
+    providers,
+    order: over.order || ['gemini', 'openai', 'pollinations'],
+    settings: {},
+    confirmPaid: async (p) => { confirms.push(p.id); return over.confirm ?? true; },
+    onSwitch: (a, b, e) => switches.push([a, b, e.kind]),
+    sleep: async (ms) => { sleeps.push(ms); },
+  });
+  return { chain, sleeps, confirms, switches };
+}
+const err = (p, kind, retryAfter = null) => new ProviderError(`${p} ${kind}`, { provider: p, kind, retryAfter });
+
+test('classifyHttp maps statuses', () => {
+  assert.equal(classifyHttp('g', 429, '', { get: () => '7' }).kind, 'quota');
+  assert.equal(classifyHttp('g', 429, '', { get: () => '7' }).retryAfter, 7);
+  assert.equal(classifyHttp('g', 401, '').kind, 'auth');
+  assert.equal(classifyHttp('g', 403, '').kind, 'auth');
+  assert.equal(classifyHttp('g', 400, 'blocked by SAFETY').kind, 'blocked');
+  assert.equal(classifyHttp('g', 400, 'bad field').kind, 'badrequest');
+  assert.equal(classifyHttp('g', 503, '').kind, 'server');
+  assert.equal(classifyHttp('g', 429, '').retryAfter, null);
+});
+
+test('(a) first provider succeeds', async () => {
+  const { chain } = setup();
+  const r = await chain.run('text', async (p) => 'ok-' + p.id);
+  assert.deepEqual(r, { value: 'ok-gemini', provider: 'gemini' });
+});
+
+test('(b) quota twice: one retry after 5000ms, then openai, sticky', async () => {
+  const { chain, sleeps, switches } = setup();
+  const calls = [];
+  const fn = async (p) => { calls.push(p.id); if (p.id === 'gemini') throw err('gemini', 'quota'); return p.id; };
+  const r = await chain.run('image', fn);
+  assert.equal(r.provider, 'openai');
+  assert.deepEqual(sleeps, [5000]);
+  assert.deepEqual(calls, ['gemini', 'gemini', 'openai']);
+  assert.ok(chain.exhausted.has('gemini'));
+  assert.deepEqual(switches, [['gemini', 'openai', 'quota']]);
+  calls.length = 0;
+  await chain.run('image', fn);
+  assert.deepEqual(calls, ['openai']);
+});
+
+test('quota retryAfter capped at 20s; retry can succeed', async () => {
+  const { chain, sleeps } = setup();
+  let n = 0;
+  const r = await chain.run('text', async (p) => { if (n++ === 0) throw err(p.id, 'quota', 99); return 'x'; });
+  assert.equal(r.provider, 'gemini');
+  assert.deepEqual(sleeps, [20000]);
+});
+
+test('(c) no keys: only pollinations, confirmPaid never called', async () => {
+  const { chain, confirms } = setup({ providers: [fake('gemini', { configured: false }), fake('openai', { configured: false }), fake('pollinations', { paid: false })] });
+  const calls = [];
+  const r = await chain.run('image', async (p) => { calls.push(p.id); return 1; });
+  assert.equal(r.provider, 'pollinations');
+  assert.deepEqual(calls, ['pollinations']);
+  assert.deepEqual(confirms, []);
+});
+
+test('(d) confirmPaid false skips paid providers', async () => {
+  const { chain, confirms } = setup({ confirm: false });
+  const calls = [];
+  const r = await chain.run('text', async (p) => { calls.push(p.id); return 1; });
+  assert.equal(r.provider, 'pollinations');
+  assert.deepEqual(calls, ['pollinations']);
+  assert.deepEqual(confirms, ['gemini', 'openai']);
+  await chain.run('text', async () => 1);
+  assert.deepEqual(confirms, ['gemini', 'openai']);
+});
+
+test('(e) blocked does not exhaust', async () => {
+  const { chain } = setup();
+  const calls = [];
+  const fn = async (p) => { calls.push(p.id); if (p.id === 'gemini' && calls.length === 1) throw err('gemini', 'blocked'); return p.id; };
+  assert.equal((await chain.run('image', fn)).provider, 'openai');
+  assert.equal(chain.exhausted.has('gemini'), false);
+  assert.equal((await chain.run('image', fn)).provider, 'gemini');
+});
+
+test('auth/server/network/timeout exhaust immediately', async () => {
+  for (const kind of ['auth', 'server', 'network', 'timeout']) {
+    const { chain, sleeps } = setup();
+    const r = await chain.run('text', async (p) => { if (p.id === 'gemini') throw err('gemini', kind); return p.id; });
+    assert.equal(r.provider, 'openai');
+    assert.ok(chain.exhausted.has('gemini'));
+    assert.deepEqual(sleeps, []);
+  }
+});
+
+test('(f) all fail -> Hech bir xizmat ishlamadi with last error kind', async () => {
+  const { chain } = setup();
+  await assert.rejects(
+    chain.run('text', async (p) => { throw err(p.id, p.id === 'pollinations' ? 'timeout' : 'auth'); }),
+    (e) => e instanceof ProviderError && e.message === 'Hech bir xizmat ishlamadi' && e.kind === 'timeout',
+  );
+});
+
+test('(g) pollinations forced last', async () => {
+  const { chain } = setup({ order: ['pollinations', 'gemini'] });
+  const r = await chain.run('text', async (p) => p.id);
+  assert.equal(r.provider, 'gemini');
+});

@@ -1,0 +1,50 @@
+import { ProviderError } from './errors.js';
+
+const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export function createChain({ providers, order, settings, confirmPaid, onSwitch = () => {}, sleep = realSleep }) {
+  const byId = new Map(providers.map((p) => [p.id, p]));
+  const ids = order.filter((id) => id !== 'pollinations' && byId.has(id));
+  if (byId.has('pollinations')) ids.push('pollinations');
+  const exhausted = new Set();
+  const confirmed = new Map();
+
+  async function usable(p) {
+    if (exhausted.has(p.id) || !p.isConfigured(settings)) return false;
+    if (p.paid) {
+      if (!confirmed.has(p.id)) confirmed.set(p.id, !!(await confirmPaid(p)));
+      if (!confirmed.get(p.id)) { exhausted.add(p.id); return false; }
+    }
+    return true;
+  }
+
+  async function run(capability, fn) {
+    let last = null;
+    let prev = null;
+    for (const id of ids) {
+      const p = byId.get(id);
+      if (!(await usable(p))) continue;
+      if (prev && last) onSwitch(prev, id, last);
+      prev = id;
+      let attempt = 0;
+      for (;;) {
+        try {
+          return { value: await fn(p), provider: id };
+        } catch (e) {
+          if (!(e instanceof ProviderError)) throw e;
+          last = e;
+          if (e.kind === 'quota' && attempt === 0) {
+            attempt++;
+            await sleep(Math.min(e.retryAfter ?? 5, 20) * 1000);
+            continue;
+          }
+          if (e.kind !== 'blocked' && e.kind !== 'badrequest') exhausted.add(id);
+          break;
+        }
+      }
+    }
+    throw new ProviderError('Hech bir xizmat ishlamadi', { provider: last?.provider ?? '', kind: last?.kind ?? 'server', retryAfter: last?.retryAfter ?? null });
+  }
+
+  return { run, exhausted };
+}
