@@ -113,7 +113,7 @@ test('pollinations image: non-image upstream gives 502 upstream', async () => {
   mock(() => new Response('<html>blocked</html>', { status: 200, headers: { 'content-type': 'text/html' } }));
   const res = await post('/pollinations/image', { prompt: 'x', width: 512, height: 512 });
   assert.equal(res.status, 502);
-  assert.deepEqual(await res.json(), { error: 'upstream' });
+  assert.deepEqual(await res.json(), { error: 'upstream', status: 200 });
 });
 
 test('unknown path is 404', async () => {
@@ -214,4 +214,52 @@ test('unexpected errors become 500 internal with CORS headers', async () => {
   assert.equal(bad.status, 500);
   assert.deepEqual(await bad.json(), { error: 'internal' });
   assert.equal(bad.headers.get('access-control-allow-origin'), ORIGIN);
+});
+
+const withToken = { ...env, POLLINATIONS_TOKEN: 'POLL-TOKEN-ABC' };
+const postEnv = (e, path, body) => worker.fetch(new Request(`https://w.example${path}`, {
+  method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': `11.0.0.${++n}` }, body: JSON.stringify(body),
+}), e);
+
+test('pollinations text with token: gen host, Bearer header, token not in URL', async () => {
+  mock(() => new Response('{"choices":[]}', { status: 200, headers: { 'content-type': 'application/json' } }));
+  const req = { model: 'openai', messages: [{ role: 'user', content: 'hi' }] };
+  const res = await postEnv(withToken, '/pollinations/text', req);
+  assert.equal(res.status, 200);
+  assert.equal(calls[0].url, 'https://gen.pollinations.ai/v1/chat/completions');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer POLL-TOKEN-ABC');
+  assert.ok(!calls[0].url.includes('POLL-TOKEN-ABC'));
+  assert.deepEqual(JSON.parse(calls[0].init.body), req);
+});
+
+test('pollinations image with token: gen host, Bearer header, token not in URL', async () => {
+  mock(() => new Response(new Uint8Array([1]), { status: 200, headers: { 'content-type': 'image/png' } }));
+  const res = await postEnv(withToken, '/pollinations/image', { prompt: 'cat', width: 512, height: 512, seed: 3, model: 'flux' });
+  assert.equal(res.status, 200);
+  const u = new URL(calls[0].url);
+  assert.equal(u.origin + u.pathname, 'https://gen.pollinations.ai/image/cat');
+  assert.equal(u.searchParams.get('nologo'), 'true');
+  assert.equal(u.searchParams.get('width'), '512');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer POLL-TOKEN-ABC');
+  assert.ok(!calls[0].url.includes('POLL-TOKEN-ABC'));
+});
+
+test('without token the anonymous hosts are used and no Authorization is sent', async () => {
+  mock((url) => (url.includes('/image/') || url.includes('/prompt/')
+    ? new Response(new Uint8Array([1]), { status: 200, headers: { 'content-type': 'image/png' } })
+    : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })));
+  await postEnv(env, '/pollinations/text', { a: 1 });
+  await postEnv(env, '/pollinations/image', { prompt: 'cat', width: 512, height: 512 });
+  assert.equal(calls[0].url, 'https://text.pollinations.ai/openai');
+  assert.ok(calls[1].url.startsWith('https://image.pollinations.ai/prompt/cat?'));
+  for (const c of calls) assert.ok(!JSON.stringify(c.init?.headers ?? {}).includes('Authorization'));
+});
+
+test('image non-image upstream reports status and never the token', async () => {
+  mock(() => new Response('denied', { status: 402, headers: { 'content-type': 'text/plain' } }));
+  const res = await postEnv(withToken, '/pollinations/image', { prompt: 'cat', width: 512, height: 512 });
+  assert.equal(res.status, 502);
+  const text = await res.text();
+  assert.deepEqual(JSON.parse(text), { error: 'upstream', status: 402 });
+  assert.ok(!text.includes('POLL-TOKEN-ABC'));
 });

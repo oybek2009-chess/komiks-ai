@@ -7,6 +7,9 @@ const WINDOW_MS = 10 * 60 * 1000;
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const POLL_TEXT = 'https://text.pollinations.ai/openai';
 const POLL_IMAGE = 'https://image.pollinations.ai/prompt/';
+// Authenticated API, used when the POLLINATIONS_TOKEN secret is set.
+const GEN_TEXT = 'https://gen.pollinations.ai/v1/chat/completions';
+const GEN_IMAGE = 'https://gen.pollinations.ai/image/';
 
 const SWEEP_MS = 60 * 1000;
 const SWEEP_SIZE = 5000;
@@ -104,12 +107,13 @@ async function gemini(body, env, cors) {
   return passthrough(upstream, cors);
 }
 
-async function pollText(body, cors) {
+async function pollText(body, env, cors) {
+  const token = env?.POLLINATIONS_TOKEN;
   let upstream;
   try {
-    upstream = await fetch(POLL_TEXT, {
+    upstream = await fetch(token ? GEN_TEXT : POLL_TEXT, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify(body),
     });
   } catch {
@@ -120,7 +124,8 @@ async function pollText(body, cors) {
 
 const clamp = (v) => Math.min(2048, Math.max(64, Math.round(Number(v)) || 1024));
 
-async function pollImage(body, cors) {
+async function pollImage(body, env, cors) {
+  const token = env?.POLLINATIONS_TOKEN;
   const { prompt, width, height, seed, model } = body;
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > MAX_PROMPT) return json({ error: 'prompt' }, 400, cors);
   const q = new URLSearchParams({ width: clamp(width), height: clamp(height) });
@@ -129,19 +134,20 @@ async function pollImage(body, cors) {
   q.set('nologo', 'true');
   let upstream;
   try {
-    upstream = await fetch(`${POLL_IMAGE}${encodeURIComponent(prompt)}?${q}`);
+    upstream = await fetch(`${token ? GEN_IMAGE : POLL_IMAGE}${encodeURIComponent(prompt)}?${q}`,
+      token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
   } catch {
     return json({ error: 'upstream' }, 502, cors);
   }
   const type = upstream.headers.get('content-type') ?? '';
-  if (!upstream.ok || !type.startsWith('image/')) return json({ error: 'upstream' }, 502, cors);
+  if (!upstream.ok || !type.startsWith('image/')) return json({ error: 'upstream', status: upstream.status }, 502, cors);
   return new Response(await upstream.arrayBuffer(), { status: 200, headers: { 'Content-Type': type, ...cors } });
 }
 
 const ROUTES = {
   '/gemini/generate': gemini,
-  '/pollinations/text': (b, env, cors) => pollText(b, cors),
-  '/pollinations/image': (b, env, cors) => pollImage(b, cors),
+  '/pollinations/text': pollText,
+  '/pollinations/image': pollImage,
 };
 
 export default {
