@@ -60,7 +60,7 @@ test('gemini: key in header only, status and body passed through, CORS set', asy
 
 test('gemini: upstream error status is passed through', async () => {
   mock(() => new Response('{"error":{"code":429}}', { status: 429, headers: { 'content-type': 'application/json' } }));
-  const res = await post('/gemini/generate', { model: 'm1', body: {} });
+  const res = await post('/gemini/generate', { model: 'gemini-2.5-flash', body: {} });
   assert.equal(res.status, 429);
   assert.deepEqual(await res.json(), { error: { code: 429 } });
 });
@@ -68,7 +68,7 @@ test('gemini: upstream error status is passed through', async () => {
 test('gemini: missing secret gives 503 no_key', async () => {
   mock(() => { throw new Error('no fetch'); });
   const res = await worker.fetch(new Request('https://w.example/gemini/generate', {
-    method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': '9.9.9.1' }, body: JSON.stringify({ model: 'm', body: {} }),
+    method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': '9.9.9.1' }, body: JSON.stringify({ model: 'gemini-2.5-flash', body: {} }),
   }), { ALLOWED_ORIGINS: ORIGIN });
   assert.equal(res.status, 503);
   assert.deepEqual(await res.json(), { error: 'no_key' });
@@ -135,4 +135,83 @@ test('body over 2 MB gives 413', async () => {
   const big = JSON.stringify({ model: 'm', body: { x: 'a'.repeat(2 * 1024 * 1024 + 10) } });
   assert.equal((await post('/gemini/generate', null, { raw: big })).status, 413);
   assert.equal(calls.length, 0);
+});
+
+test('request without Origin is allowed and gets no CORS headers', async () => {
+  mock(() => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
+  const res = await worker.fetch(new Request('https://w.example/pollinations/text', {
+    method: 'POST', headers: { 'CF-Connecting-IP': '5.5.5.5' }, body: '{"a":1}',
+  }), env);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('access-control-allow-origin'), null);
+});
+
+test('CORS headers (incl. Expose-Headers) are present on a 4xx response', async () => {
+  const res = await post('/gemini/generate', { model: '../x', body: {} });
+  assert.equal(res.status, 400);
+  assert.equal(res.headers.get('access-control-allow-origin'), ORIGIN);
+  assert.equal(res.headers.get('access-control-expose-headers'), 'Retry-After');
+});
+
+test('declared Content-Length over 2 MB gives 413 without reading', async () => {
+  mock(() => { throw new Error('no fetch'); });
+  const res = await worker.fetch(new Request('https://w.example/gemini/generate', {
+    method: 'POST', headers: { Origin: ORIGIN, 'content-length': String(3 * 1024 * 1024), 'CF-Connecting-IP': '6.6.6.1' }, body: '{}',
+  }), env);
+  assert.equal(res.status, 413);
+});
+
+test('chunked oversize body (no Content-Length) gives 413 and cancels the stream', async () => {
+  mock(() => { throw new Error('no fetch'); });
+  let cancelled = false;
+  let sent = 0;
+  const stream = new ReadableStream({
+    pull(c) { sent += 1; c.enqueue(new Uint8Array(512 * 1024).fill(97)); },
+    cancel() { cancelled = true; },
+  });
+  const res = await worker.fetch(new Request('https://w.example/gemini/generate', {
+    method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': '6.6.6.2' }, body: stream, duplex: 'half',
+  }), env);
+  assert.equal(res.status, 413);
+  assert.equal(cancelled, true);
+  assert.ok(sent < 20);
+});
+
+test('disallowed gemini models give 400; default app models pass', async () => {
+  mock(() => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
+  for (const model of ['gemini-2.5-pro', 'gemini-ultra', 'gpt-4', 'flash']) {
+    const res = await post('/gemini/generate', { model, body: {} });
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'model' });
+  }
+  assert.equal(calls.length, 0);
+  for (const model of ['gemini-2.5-flash', 'gemini-2.5-flash-image']) {
+    assert.equal((await post('/gemini/generate', { model, body: {} })).status, 200);
+  }
+});
+
+test('image prompt over 4000 chars gives 400', async () => {
+  mock(() => { throw new Error('no fetch'); });
+  assert.equal((await post('/pollinations/image', { prompt: 'a'.repeat(4001), width: 512, height: 512 })).status, 400);
+});
+
+test('trailing slash in ALLOWED_ORIGINS is ignored', async () => {
+  mock(() => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
+  const res = await worker.fetch(new Request('https://w.example/pollinations/text', {
+    method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': '5.5.5.6' }, body: '{"a":1}',
+  }), { ALLOWED_ORIGINS: `${ORIGIN}/` });
+  assert.equal(res.status, 200);
+});
+
+test('unexpected errors become 500 internal with CORS headers', async () => {
+  mock(() => { throw new Error('boom'); });
+  const res = await post('/gemini/generate', { model: 'gemini-2.5-flash', body: {} });
+  assert.equal(res.status, 502); // fetch failures are mapped upstream
+  const bad = await worker.fetch(new Request('https://w.example/pollinations/text', {
+    method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': '5.5.5.7' },
+    body: new ReadableStream({ start(c) { c.error(new Error('x')); } }), duplex: 'half',
+  }), env);
+  assert.equal(bad.status, 500);
+  assert.deepEqual(await bad.json(), { error: 'internal' });
+  assert.equal(bad.headers.get('access-control-allow-origin'), ORIGIN);
 });

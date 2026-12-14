@@ -8,14 +8,20 @@ const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const POLL_TEXT = 'https://text.pollinations.ai/openai';
 const POLL_IMAGE = 'https://image.pollinations.ai/prompt/';
 
+const SWEEP_MS = 60 * 1000;
+const SWEEP_SIZE = 5000;
+const MAX_PROMPT = 4000;
+const GEMINI_MODEL = /^gemini-[a-z0-9.\-]*flash[a-z0-9.\-]*$/i;
+
 const hits = new Map(); // ip -> number[] of request timestamps (per isolate)
+let lastSweep = 0;
 
 function allowedOrigins(env) {
-  return String(env?.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  return String(env?.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
 }
 
 function corsHeaders(origin) {
-  return { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' };
+  return { 'Access-Control-Allow-Origin': origin, 'Access-Control-Expose-Headers': 'Retry-After', Vary: 'Origin' };
 }
 
 function json(obj, status, cors, extra = {}) {
@@ -27,12 +33,17 @@ function json(obj, status, cors, extra = {}) {
 
 // Returns seconds to wait when over the limit, otherwise 0.
 function rateCheck(ip, now = Date.now()) {
-  for (const [k, list] of hits) {
-    const fresh = list.filter((t) => now - t < WINDOW_MS);
-    if (fresh.length) hits.set(k, fresh); else hits.delete(k);
+  if (now - lastSweep > SWEEP_MS || hits.size > SWEEP_SIZE) {
+    lastSweep = now;
+    for (const [k, list] of hits) {
+      if (!list.some((t) => now - t < WINDOW_MS)) hits.delete(k);
+    }
   }
-  const list = hits.get(ip) ?? [];
-  if (list.length >= LIMIT) return Math.max(1, Math.ceil((WINDOW_MS - (now - list[0])) / 1000));
+  const list = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
+  if (list.length >= LIMIT) {
+    hits.set(ip, list);
+    return Math.max(1, Math.ceil((WINDOW_MS - (now - list[0])) / 1000));
+  }
   list.push(now);
   hits.set(ip, list);
   return 0;
@@ -41,8 +52,24 @@ function rateCheck(ip, now = Date.now()) {
 async function readJsonBody(request) {
   const declared = Number(request.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > MAX_BODY) return { status: 413 };
-  const buf = await request.arrayBuffer();
-  if (buf.byteLength > MAX_BODY) return { status: 413 };
+  const chunks = [];
+  let total = 0;
+  if (request.body) {
+    const reader = request.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BODY) {
+        await reader.cancel().catch(() => {});
+        return { status: 413 };
+      }
+      chunks.push(value);
+    }
+  }
+  const buf = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) { buf.set(c, off); off += c.byteLength; }
   try {
     const value = JSON.parse(new TextDecoder().decode(buf));
     if (!value || typeof value !== 'object' || Array.isArray(value)) return { status: 400 };
@@ -61,7 +88,7 @@ async function passthrough(upstream, cors) {
 
 async function gemini(body, env, cors) {
   const { model, body: payload } = body;
-  if (typeof model !== 'string' || !/^[a-z0-9.\-]+$/i.test(model)) return json({ error: 'model' }, 400, cors);
+  if (typeof model !== 'string' || !GEMINI_MODEL.test(model)) return json({ error: 'model' }, 400, cors);
   if (!payload || typeof payload !== 'object') return json({ error: 'body' }, 400, cors);
   if (!env?.GEMINI_API_KEY) return json({ error: 'no_key' }, 503, cors);
   let upstream;
@@ -95,7 +122,7 @@ const clamp = (v) => Math.min(2048, Math.max(64, Math.round(Number(v)) || 1024))
 
 async function pollImage(body, cors) {
   const { prompt, width, height, seed, model } = body;
-  if (typeof prompt !== 'string' || !prompt.trim()) return json({ error: 'prompt' }, 400, cors);
+  if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > MAX_PROMPT) return json({ error: 'prompt' }, 400, cors);
   const q = new URLSearchParams({ width: clamp(width), height: clamp(height) });
   if (seed != null && Number.isFinite(Number(seed))) q.set('seed', String(Math.trunc(Number(seed))));
   if (typeof model === 'string' && /^[a-z0-9.\-]+$/i.test(model)) q.set('model', model);
@@ -122,6 +149,15 @@ export default {
     const origin = request.headers.get('Origin');
     if (origin && !allowedOrigins(env).includes(origin)) return json({ error: 'origin' }, 403, {});
     const cors = origin ? corsHeaders(origin) : {};
+    try {
+      return await handle(request, env, origin, cors);
+    } catch {
+      return json({ error: 'internal' }, 500, cors);
+    }
+  },
+};
+
+async function handle(request, env, origin, cors) {
 
     if (request.method === 'OPTIONS') {
       if (!origin) return json({ error: 'origin' }, 403, {});
@@ -141,11 +177,10 @@ export default {
     if (request.method !== 'POST') return json({ error: 'method' }, 405, cors, { Allow: 'POST, OPTIONS' });
 
     const wait = rateCheck(request.headers.get('CF-Connecting-IP') ?? 'unknown');
-    if (wait) return json({ error: 'rate_limit' }, 429, cors, { 'Retry-After': String(wait) });
+    if (wait) return json({ error: 'rate_limited' }, 429, cors, { 'Retry-After': String(wait) });
 
     const parsed = await readJsonBody(request);
     if (parsed.status === 413) return json({ error: 'too_large' }, 413, cors);
     if (parsed.status) return json({ error: 'bad_json' }, parsed.status, cors);
     return handler(parsed.value, env, cors);
-  },
-};
+}

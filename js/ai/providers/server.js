@@ -7,7 +7,7 @@ import { buildTextBody, parseText, buildImageBody, parseImage } from './gemini.j
 const ID = 'server';
 const FALLBACK_KINDS = new Set(['quota', 'auth', 'server', 'network', 'timeout']);
 
-const proxy = (s) => String(s?.proxyUrl ?? DEFAULTS.proxyUrl ?? '').trim().replace(/\/+$/, '');
+const proxy = (s) => String(s?.proxyUrl || DEFAULTS.proxyUrl || '').trim().replace(/\/+$/, '');
 const model = (s, p, kind) => s?.models?.[p]?.[kind] || DEFAULTS.models[p][kind];
 
 async function post(settings, path, body, signal) {
@@ -24,7 +24,11 @@ async function gemini(settings, kind, payload, signal) {
   try {
     return await readJson(await post(settings, '/gemini/generate', { model: model(settings, 'gemini', kind), body: payload }, signal), ID);
   } catch (err) {
-    if (err instanceof ProviderError && /no_key/.test(err.message)) err.kind = 'auth';
+    if (err instanceof ProviderError) {
+      if (/no_key/.test(err.message)) err.kind = 'auth';
+      // The worker's own limiter applies to the Pollinations route too: don't retry there.
+      if (err.kind === 'quota' && /rate_limited/.test(err.message)) err.rateLimited = true;
+    }
     throw err;
   }
 }
@@ -34,7 +38,7 @@ async function withFallback(primary, secondary) {
   try {
     return await primary();
   } catch (err) {
-    if (!(err instanceof ProviderError) || !FALLBACK_KINDS.has(err.kind)) throw err;
+    if (!(err instanceof ProviderError) || err.rateLimited || !FALLBACK_KINDS.has(err.kind)) throw err;
     return secondary();
   }
 }

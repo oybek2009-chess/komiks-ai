@@ -33,7 +33,7 @@ export function mergeSettings(raw) {
   }
   return {
     keys,
-    proxyUrl: typeof r.proxyUrl === 'string' ? r.proxyUrl.trim() : DEFAULTS.proxyUrl,
+    proxyUrl: typeof r.proxyUrl === 'string' && r.proxyUrl.trim() ? r.proxyUrl.trim() : DEFAULTS.proxyUrl,
     order: normalizeOrder(r.order),
     models,
     language: typeof r.language === 'string' && r.language ? r.language : DEFAULTS.language,
@@ -48,5 +48,8 @@ export function loadSettings() {
 }
 
 export function saveSettings(s) {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(mergeSettings(s)));
+  const merged = mergeSettings(s);
+  // Only a custom URL is stored; empty/default keeps following DEFAULT_PROXY_URL.
+  if (merged.proxyUrl === DEFAULTS.proxyUrl) delete merged.proxyUrl;
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(merged));
 }

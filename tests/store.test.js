@@ -53,9 +53,9 @@ test('orphanedImageIds keeps images shared with other projects', () => {
   assert.deepEqual(orphanedImageIds(p, []).sort(), ['a', 'b', 'c']);
 });
 
-test('mergeSettings: proxyUrl defaults, is trimmed, and an empty string stays empty', () => {
+test('mergeSettings: proxyUrl defaults, is trimmed, and an empty string follows the default', () => {
   assert.equal(mergeSettings({}).proxyUrl, DEFAULTS.proxyUrl);
   assert.equal(mergeSettings({ proxyUrl: '  https://p.example  ' }).proxyUrl, 'https://p.example');
-  assert.equal(mergeSettings({ proxyUrl: '' }).proxyUrl, '');
+  assert.equal(mergeSettings({ proxyUrl: '' }).proxyUrl, DEFAULTS.proxyUrl);
   assert.equal(mergeSettings({ proxyUrl: 5 }).proxyUrl, DEFAULTS.proxyUrl);
 });

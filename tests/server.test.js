@@ -121,3 +121,11 @@ test('caller abort is rethrown without fallback', async () => {
   await assert.rejects(p, (e) => e.name === 'AbortError');
   assert.equal(calls.length, 1);
 });
+
+test('worker rate_limited 429 is not followed by a pollinations fallback', async () => {
+  mock(() => json({ error: 'rate_limited' }, 429));
+  await assert.rejects(server.generateText('hi', { settings }), (e) => e.kind === 'quota');
+  assert.equal(calls.length, 1);
+  await assert.rejects(server.generateImage('d', { settings, rect }), (e) => e.kind === 'quota');
+  assert.equal(calls.length, 2);
+});

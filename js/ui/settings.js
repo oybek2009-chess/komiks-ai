@@ -36,7 +36,7 @@ export function render(container) {
   form.append(
     el('h2', { textContent: 'Server' }),
     el('label', { className: 'field' }, el('span', { textContent: 'Server manzili (proxy)' }), proxyInput),
-    el('p', { className: 'muted', textContent: "Bo'sh qoldirilsa server ishlatilmaydi" }));
+    el('p', { className: 'muted', textContent: "Bo'sh qoldirilsa standart server ishlatiladi" }));
 
   // --- order
   let order = normalizeOrder(s.order);
