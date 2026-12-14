@@ -1,0 +1,152 @@
+import { createChain } from '../ai/chain.js';
+import { PROVIDERS } from '../ai/providers/index.js';
+import { buildScriptPrompt, buildSplitPrompt, parsePanels, buildImagePrompt, buildCharacterSheetPrompt } from '../ai/prompts.js';
+import { panelRects } from './layout.js';
+import { uid } from './project.js';
+
+const NEED_INPUT = "Ssenariy yoki g'oya kiriting";
+const SHEET_RECT = { x: 0, y: 0, w: 1024, h: 1024 };
+const FALLBACK_ORDER = ['gemini', 'openai', 'pollinations'];
+
+const isAbort = (e) => e?.name === 'AbortError';
+
+// Stable 31-bit number derived from a string id.
+function seedFromId(id) {
+  let h = 0;
+  for (const ch of String(id)) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
+  return h % 2147483647;
+}
+
+export async function generateComic(project, opts = {}) {
+  const {
+    settings = {}, providers = PROVIDERS, saveImage, loadImage, saveProject,
+    confirmPaid = async () => true, onProgress = () => {}, signal, mode = 'all', panelIds, sleep,
+  } = opts;
+  const list = Array.isArray(providers) ? providers : Object.values(providers);
+  const order = settings.order ?? FALLBACK_ORDER;
+
+  const targetedOnly = Array.isArray(panelIds);
+  const doScript = !targetedOnly && mode !== 'missing' && mode !== 'images' && !project.script?.trim() && !!project.idea?.trim();
+  const doSplit = !targetedOnly && mode !== 'missing' && mode !== 'images';
+  if (doSplit && !project.script?.trim() && !project.idea?.trim()) throw new Error(NEED_INPUT);
+
+  let chainProviders = list;
+  let chainOrder = order;
+  if (mode === 'allOneProvider') {
+    const first = order.map((id) => list.find((p) => p.id === id)).find((p) => p?.isConfigured(settings));
+    if (first) { chainProviders = [first]; chainOrder = [first.id]; }
+  }
+  const chain = createChain({ providers: chainProviders, order: chainOrder, settings, confirmPaid, ...(sleep ? { sleep } : {}) });
+
+  const progress = (stage, done, total, provider = null, message = '') => onProgress({ stage, done, total, provider, message });
+
+  async function work() {
+    if (doScript) {
+      progress('script', 0, 1, null, 'Ssenariy yozilmoqda');
+      const { value, provider } = await chain.run('text', (p) =>
+        p.generateText(buildScriptPrompt(project.idea, project.language, project.panelCountTarget), { settings, signal }));
+      project.script = String(value).trim();
+      await saveProject(project);
+      progress('script', 1, 1, provider, '');
+    }
+
+    if (doSplit) {
+      progress('split', 0, 1, null, 'Panellarga bo\'linmoqda');
+      const { value, provider } = await chain.run('text', (p) =>
+        p.generateText(buildSplitPrompt(project), { settings, json: true, signal }));
+      const panels = parsePanels(value, project);
+      const size = project.defaultTemplate;
+      const pages = [];
+      for (let i = 0; i < panels.length; i += size) {
+        pages.push({ id: uid(), template: size, panels: panels.slice(i, i + size) });
+      }
+      project.pages = pages;
+      await saveProject(project);
+      progress('split', 1, 1, provider, '');
+      if (project.reviewBeforeImages && mode === 'all') return { project, failed: 0 };
+    }
+
+    if (!targetedOnly) await makeSheets();
+
+    const targets = [];
+    for (const page of project.pages) {
+      page.panels.forEach((panel, index) => {
+        const wanted = targetedOnly ? panelIds.includes(panel.id) : mode === 'missing' ? panel.status !== 'done' : true;
+        if (wanted) targets.push({ page, panel, index });
+      });
+    }
+
+    const total = targets.length;
+    let done = 0;
+    let failed = 0;
+    progress('images', 0, total, null, '');
+    for (let t = 0; t < targets.length; t++) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      const { page, panel, index } = targets[t];
+      try {
+        const rects = panelRects(page.template);
+        const rect = rects[index] ?? rects[rects.length - 1];
+        const chars = (panel.characterIds ?? []).map((id) => project.characters.find((c) => c.id === id)).filter(Boolean);
+        const refs = [];
+        for (const c of chars) {
+          if (!c.refImageId) continue;
+          const blob = await loadImage(c.refImageId);
+          if (blob) refs.push(blob);
+        }
+        const seed = chars.find((c) => c.seed != null)?.seed ?? seedFromId(panel.id);
+        const prompt = buildImagePrompt(panel, project);
+        const { value, provider } = await chain.run('image', (p) => p.generateImage(prompt, { settings, refs, rect, seed, signal }));
+        panel.imageId = await saveImage(value);
+        panel.provider = provider;
+        panel.status = 'done';
+        panel.error = null;
+        await saveProject(project);
+        done++;
+        progress('images', done, total, provider, '');
+      } catch (e) {
+        if (isAbort(e) || signal?.aborted) throw e;
+        const message = e?.message ?? String(e);
+        for (let r = t; r < targets.length; r++) {
+          targets[r].panel.status = 'error';
+          targets[r].panel.error = message;
+          failed++;
+        }
+        await saveProject(project);
+        progress('images', done, total, null, message);
+        break;
+      }
+    }
+    return { project, failed };
+  }
+
+  async function makeSheets() {
+    const needed = project.characters.filter((c) => !c.refImageId);
+    if (!needed.length) return;
+    progress('characters', 0, needed.length, null, '');
+    let done = 0;
+    for (const c of needed) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      try {
+        const prompt = buildCharacterSheetPrompt(c, project.style);
+        const { value, provider } = await chain.run('image', (p) =>
+          p.generateImage(prompt, { settings, refs: [], rect: SHEET_RECT, seed: c.seed, signal }));
+        c.refImageId = await saveImage(value);
+        await saveProject(project);
+        progress('characters', ++done, needed.length, provider, '');
+      } catch (e) {
+        if (isAbort(e) || signal?.aborted) throw e;
+        progress('characters', ++done, needed.length, null, e?.message ?? '');
+      }
+    }
+  }
+
+  try {
+    return await work();
+  } catch (e) {
+    if (isAbort(e) || signal?.aborted) {
+      await saveProject(project);
+      throw isAbort(e) ? e : new DOMException('Aborted', 'AbortError');
+    }
+    throw e;
+  }
+}

@@ -1,0 +1,246 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ProviderError } from '../js/ai/errors.js';
+import { createProject } from '../js/core/project.js';
+import { generateComic } from '../js/core/generate.js';
+
+const err = (p, kind = 'server') => new ProviderError(`${p} ${kind}`, { provider: p, kind });
+
+function panelsJson(n) {
+  return JSON.stringify({
+    panels: Array.from({ length: n }, (_, i) => ({
+      description: `scene ${i + 1}`, characters: ['Ali'], location: null,
+      dialogue: [{ character: 'Ali', text: `salom ${i + 1}`, kind: 'speech' }],
+    })),
+  });
+}
+
+// imageFn(providerId, callIndex, opts) may throw; default returns a blob.
+function fake(id, { paid = false, configured = true, imageFn, n = 5 } = {}) {
+  const p = {
+    id, name: id, paid, calls: [], textCalls: [],
+    isConfigured: () => configured,
+    async generateText(prompt, opts) { p.textCalls.push({ prompt, opts }); return opts.json ? panelsJson(n) : 'Generated script'; },
+    async generateImage(prompt, opts) {
+      p.calls.push({ prompt, opts });
+      if (imageFn) return imageFn(id, p.calls.length, opts);
+      return new Blob([`img-${id}`], { type: 'image/png' });
+    },
+  };
+  return p;
+}
+
+function env(over = {}) {
+  const images = new Map();
+  let seq = 0;
+  const saved = [];
+  const project = over.project ?? (() => {
+    const pr = createProject('T');
+    pr.script = 'A story';
+    pr.panelCountTarget = 5;
+    pr.characters = [{ id: 'c1', name: 'Ali', description: 'boy', seed: 77, refImageId: 'ref1' }];
+    return pr;
+  })();
+  images.set('ref1', new Blob(['ref'], { type: 'image/png' }));
+  const providers = over.providers ?? [fake('gemini', { paid: true }), fake('pollinations')];
+  const opts = {
+    settings: { order: ['gemini', 'openai', 'pollinations'], keys: {} },
+    providers,
+    saveImage: async (b) => { const id = `img${++seq}`; images.set(id, b); return id; },
+    loadImage: async (id) => images.get(id),
+    saveProject: async (p) => { saved.push(JSON.parse(JSON.stringify(p))); },
+    confirmPaid: async () => true,
+    onProgress: (e) => (over.progress ??= []).push(e),
+    sleep: async () => {},
+    mode: 'all',
+    ...over.opts,
+  };
+  return { project, opts, saved, images, providers, progress: () => over.progress ?? [] };
+}
+const allPanels = (p) => p.pages.flatMap((pg) => pg.panels);
+
+test('full run splits into ceil(n/template) pages, all done, saves after each panel', async () => {
+  const e = env();
+  const { project, failed } = await generateComic(e.project, e.opts);
+  assert.equal(failed, 0);
+  assert.equal(project.pages.length, 2);
+  assert.deepEqual(project.pages.map((p) => p.panels.length), [4, 1]);
+  const panels = allPanels(project);
+  assert.ok(panels.every((p) => p.status === 'done' && p.imageId && p.provider === 'gemini' && p.error === null));
+  const withImages = e.saved.filter((s) => allPanels(s).some((p) => p.imageId));
+  assert.equal(withImages.length, 5);
+  assert.deepEqual(withImages.map((s) => allPanels(s).filter((p) => p.imageId).length), [1, 2, 3, 4, 5]);
+});
+
+test('image call gets rect, refs, seed of first character, settings', async () => {
+  const e = env();
+  await generateComic(e.project, e.opts);
+  const gem = e.providers[0].calls;
+  assert.equal(gem.length, 5);
+  assert.equal(gem[0].opts.seed, 77);
+  assert.equal(gem[0].opts.refs.length, 1);
+  assert.equal(await gem[0].opts.refs[0].text(), 'ref');
+  assert.ok(gem[0].opts.rect.w > 0);
+  assert.equal(gem[0].opts.settings, e.opts.settings);
+  assert.match(gem[0].prompt, /no text, no letters, no speech bubbles, no captions/);
+});
+
+test('reviewBeforeImages stops after split with no images', async () => {
+  const e = env();
+  e.project.reviewBeforeImages = true;
+  const { project, failed } = await generateComic(e.project, e.opts);
+  assert.equal(failed, 0);
+  assert.equal(allPanels(project).length, 5);
+  assert.ok(allPanels(project).every((p) => !p.imageId && p.status === 'empty'));
+  assert.equal(e.providers[0].calls.length + e.providers[1].calls.length, 0);
+});
+
+test('provider exhausted at panel 3 -> panels 3+ use next provider', async () => {
+  const gem = fake('gemini', { paid: true, imageFn: (id, i) => { if (i >= 3) throw err('gemini', 'auth'); return new Blob(['g']); } });
+  const e = env({ providers: [gem, fake('pollinations')] });
+  const { project, failed } = await generateComic(e.project, e.opts);
+  assert.equal(failed, 0);
+  assert.deepEqual(allPanels(project).map((p) => p.provider), ['gemini', 'gemini', 'pollinations', 'pollinations', 'pollinations']);
+  assert.equal(gem.calls.length, 3);
+});
+
+test('all providers failing at panel 2 -> panel 1 done, rest error, failed === n-1', async () => {
+  const bad = (id, i) => { if (i >= 2) throw err(id, 'auth'); return new Blob(['x']); };
+  let total = 0;
+  const imageFn = (id) => { total++; if (total >= 2) throw err(id, 'auth'); return new Blob(['x']); };
+  const e = env({ providers: [fake('gemini', { paid: true, imageFn }), fake('pollinations', { imageFn })] });
+  void bad;
+  const { project, failed } = await generateComic(e.project, e.opts);
+  const ps = allPanels(project);
+  assert.equal(failed, 4);
+  assert.equal(ps[0].status, 'done');
+  assert.ok(ps.slice(1).every((p) => p.status === 'error' && p.error));
+  assert.equal(total, 1 + 2); // panel1 ok, panel2 tried on both providers, no further calls
+  assert.equal(e.saved.at(-1).pages[0].panels[3].status, 'error');
+});
+
+test("mode 'missing' only generates non-done panels", async () => {
+  const e = env();
+  await generateComic(e.project, e.opts);
+  const ps = allPanels(e.project);
+  ps[1].status = 'error'; ps[1].imageId = null;
+  ps[3].status = 'error'; ps[3].imageId = null;
+  const before = e.providers[0].calls.length;
+  const ids = ps.map((p) => p.id);
+  const { project, failed } = await generateComic(e.project, { ...e.opts, mode: 'missing', providers: [fake('gemini', { paid: true }), fake('pollinations')] });
+  assert.equal(failed, 0);
+  assert.equal(before, 5);
+  assert.deepEqual(allPanels(project).map((p) => p.id), ids); // not re-split
+  assert.ok(allPanels(project).every((p) => p.status === 'done'));
+});
+
+test("mode 'missing' calls image gen only for error panels", async () => {
+  const e = env();
+  await generateComic(e.project, e.opts);
+  const ps = allPanels(e.project);
+  ps[2].status = 'error';
+  const gem = fake('gemini', { paid: true });
+  await generateComic(e.project, { ...e.opts, mode: 'missing', providers: [gem, fake('pollinations')] });
+  assert.equal(gem.calls.length, 1);
+});
+
+test('empty script and idea rejects', async () => {
+  const e = env();
+  e.project.script = ''; e.project.idea = '';
+  await assert.rejects(generateComic(e.project, e.opts), { message: "Ssenariy yoki g'oya kiriting" });
+});
+
+test('idea only: script stage generates script then splits', async () => {
+  const e = env();
+  e.project.script = ''; e.project.idea = 'a dog';
+  const { project } = await generateComic(e.project, e.opts);
+  assert.equal(project.script, 'Generated script');
+  assert.equal(allPanels(project).length, 5);
+  assert.ok(e.progress().some((x) => x.stage === 'script'));
+});
+
+test('no keys: gemini skipped silently, pollinations used, no confirm', async () => {
+  let confirms = 0;
+  const e = env({ providers: [fake('gemini', { paid: true, configured: false }), fake('pollinations')], opts: { confirmPaid: async () => { confirms++; return true; } } });
+  const { project } = await generateComic(e.project, e.opts);
+  assert.ok(allPanels(project).every((p) => p.provider === 'pollinations'));
+  assert.equal(confirms, 0);
+});
+
+test('character sheet created for characters without ref; failure is non-fatal', async () => {
+  const e = env();
+  e.project.characters = [
+    { id: 'c1', name: 'Ali', description: 'boy', seed: 5, refImageId: null },
+    { id: 'c2', name: 'Vali', description: 'girl', seed: 6, refImageId: null },
+  ];
+  let n = 0;
+  const gem = fake('gemini', { paid: true, imageFn: () => { if (++n === 2) throw err('gemini', 'blocked'); return new Blob(['g']); } });
+  const { project } = await generateComic(e.project, { ...e.opts, providers: [gem, fake('pollinations')] });
+  assert.ok(project.characters[0].refImageId);
+  assert.equal(allPanels(project).length, 5);
+  assert.deepEqual(gem.calls[0].opts.rect, { x: 0, y: 0, w: 1024, h: 1024 });
+  assert.equal(gem.calls[0].opts.seed, 5);
+});
+
+test('allOneProvider uses only first configured provider in order', async () => {
+  const gem = fake('gemini', { paid: true, configured: false });
+  const oa = fake('openai', { paid: true });
+  const pol = fake('pollinations');
+  const e = env({ providers: [gem, oa, pol], opts: { mode: 'allOneProvider' } });
+  const { project } = await generateComic(e.project, e.opts);
+  assert.ok(allPanels(project).every((p) => p.provider === 'openai'));
+  assert.equal(pol.calls.length, 0);
+});
+
+test('allOneProvider: provider failure does not fall back', async () => {
+  const oa = fake('openai', { paid: true, imageFn: () => { throw err('openai', 'auth'); } });
+  const pol = fake('pollinations');
+  const e = env({ providers: [oa, pol], opts: { mode: 'allOneProvider', settings: { order: ['openai', 'pollinations'] } } });
+  const { failed } = await generateComic(e.project, e.opts);
+  assert.equal(failed, 5);
+  assert.equal(pol.calls.length, 0);
+});
+
+test("mode 'images' skips split and regenerates all", async () => {
+  const e = env();
+  await generateComic(e.project, e.opts);
+  const ids = allPanels(e.project).map((p) => p.id);
+  const gem = fake('gemini', { paid: true });
+  const { project } = await generateComic(e.project, { ...e.opts, mode: 'images', providers: [gem, fake('pollinations')] });
+  assert.deepEqual(allPanels(project).map((p) => p.id), ids);
+  assert.equal(gem.calls.length, 5);
+});
+
+test('panelIds regenerates only listed panels', async () => {
+  const e = env();
+  await generateComic(e.project, e.opts);
+  const target = allPanels(e.project)[1].id;
+  const gem = fake('gemini', { paid: true });
+  await generateComic(e.project, { ...e.opts, panelIds: [target], providers: [gem, fake('pollinations')] });
+  assert.equal(gem.calls.length, 1);
+});
+
+test('abort saves project and rethrows AbortError', async () => {
+  const ac = new AbortController();
+  let n = 0;
+  const gem = fake('gemini', { paid: true, imageFn: () => {
+    if (++n === 2) { ac.abort(); throw new DOMException('Aborted', 'AbortError'); }
+    return new Blob(['g']);
+  } });
+  const e = env({ providers: [gem, fake('pollinations')], opts: { signal: ac.signal } });
+  await assert.rejects(generateComic(e.project, e.opts), { name: 'AbortError' });
+  assert.equal(gem.calls.length, 2);
+  const last = e.saved.at(-1);
+  assert.equal(allPanels(last)[0].status, 'done');
+  assert.notEqual(allPanels(last)[1].status, 'done');
+});
+
+test('progress reported at stage start and after each panel', async () => {
+  const e = env();
+  await generateComic(e.project, e.opts);
+  const imgs = e.progress().filter((x) => x.stage === 'images');
+  assert.equal(imgs[0].done, 0);
+  assert.equal(imgs.at(-1).done, 5);
+  assert.equal(imgs.at(-1).total, 5);
+  assert.equal(imgs.at(-1).provider, 'gemini');
+});
