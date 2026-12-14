@@ -54,3 +54,36 @@ test('clampPanelCount clamps to 1..24, default 8 for junk', () => {
   assert.equal(clampPanelCount('abc'), 8);
   assert.equal(clampPanelCount(5.7), 6);
 });
+
+import { setCharacterImage, setScript, ensureSeeds, normalizeStyle } from '../js/core/uihelpers.js';
+
+test('setCharacterImage sets refImageId, no-ops (false) for a deleted character', () => {
+  const p = { characters: [{ id: 'a', refImageId: null }] };
+  assert.equal(setCharacterImage(p, 'a', 'img1'), true);
+  assert.equal(p.characters[0].refImageId, 'img1');
+  assert.equal(setCharacterImage(p, 'gone', 'img2'), false);
+  assert.deepEqual(p.characters.map((c) => c.refImageId), ['img1']);
+});
+
+test('setScript changes only the script field', () => {
+  const p = { script: 'a', idea: 'i', characters: [1] };
+  setScript(p, 'b');
+  assert.deepEqual(p, { script: 'b', idea: 'i', characters: [1] });
+});
+
+test('ensureSeeds fills only missing seeds in 1..999999', () => {
+  const cs = [{ seed: 5 }, {}, { seed: 'x' }];
+  assert.equal(ensureSeeds(cs, () => 0.5), true);
+  assert.equal(cs[0].seed, 5);
+  assert.equal(cs[1].seed, 500000);
+  assert.ok(Number.isInteger(cs[2].seed));
+  assert.equal(ensureSeeds(cs), false);
+  const hi = [{}]; ensureSeeds(hi, () => 0.9999999999);
+  assert.ok(hi[0].seed >= 1 && hi[0].seed <= 999999);
+});
+
+test('normalizeStyle ignores blank input', () => {
+  assert.equal(normalizeStyle('  '), null);
+  assert.equal(normalizeStyle(''), null);
+  assert.equal(normalizeStyle(' Noir '), 'Noir');
+});

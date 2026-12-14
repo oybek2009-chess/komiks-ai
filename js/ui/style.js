@@ -1,5 +1,6 @@
 import { DEFAULTS } from '../core/defaults.js';
 import { uid } from '../core/project.js';
+import { normalizeStyle } from '../core/uihelpers.js';
 import { el, field, projectScreen } from './common.js';
 
 export function render(container, ctx) {
@@ -10,8 +11,10 @@ export function render(container, ctx) {
     const free = el('input', { type: 'text', value: project.style ?? '', placeholder: 'Yoki o\'z uslubingizni yozing' });
     select.onchange = () => { project.style = select.value; free.value = select.value; save(); };
     free.oninput = () => {
-      project.style = free.value;
-      if (DEFAULTS.styles.includes(free.value)) select.value = free.value;
+      const st = normalizeStyle(free.value);
+      if (st === null) return;
+      project.style = st;
+      if (DEFAULTS.styles.includes(st)) select.value = st;
       save();
     };
 

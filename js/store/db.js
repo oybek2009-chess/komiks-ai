@@ -59,6 +59,29 @@ export async function saveProject(project) {
   return project;
 }
 
+// Atomic read-modify-write of a stored project in ONE readwrite transaction.
+// mutator(project) may return false to skip the write. Resolves with the stored
+// project (null if missing) on tx.oncomplete. Bumps updatedAt like saveProject.
+export async function updateProject(id, mutator) {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const t = db.transaction('projects', 'readwrite');
+    const store = t.objectStore('projects');
+    let result = null;
+    const g = store.get(id);
+    g.onsuccess = () => {
+      const project = g.result;
+      if (!project) return;
+      if (mutator(project) === false) { result = project; return; }
+      project.updatedAt = Date.now();
+      store.put(project);
+      result = project;
+    };
+    t.oncomplete = () => resolve(result);
+    t.onerror = t.onabort = () => reject(t.error);
+  });
+}
+
 // Deletes the project and only those images no other project references.
 export async function deleteProject(id) {
   const project = await getProject(id);

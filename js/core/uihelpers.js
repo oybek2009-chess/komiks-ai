@@ -27,3 +27,31 @@ export function clampPanelCount(v) {
   if (!Number.isFinite(n)) return 8;
   return Math.min(24, Math.max(1, n));
 }
+
+// Pure project mutators (used inside db.updateProject). Return false when nothing changed.
+export function setCharacterImage(project, characterId, imageId) {
+  const c = (project.characters ?? []).find((x) => x.id === characterId);
+  if (!c) return false;
+  c.refImageId = imageId;
+  return true;
+}
+
+export function setScript(project, text) {
+  project.script = text;
+  return true;
+}
+
+// Gives seedless characters a random seed; returns true if any changed.
+export function ensureSeeds(characters, rand = Math.random) {
+  let changed = false;
+  for (const c of characters) {
+    if (!Number.isInteger(c.seed)) { c.seed = 1 + Math.floor(rand() * 999999); changed = true; }
+  }
+  return changed;
+}
+
+// Blank/whitespace style input is ignored (returns null).
+export function normalizeStyle(text) {
+  const t = String(text ?? '').trim();
+  return t ? t : null;
+}

@@ -1,10 +1,10 @@
 import { DEFAULTS } from '../core/defaults.js';
 import { buildScriptPrompt } from '../ai/prompts.js';
-import { loadSettings } from '../store/settings.js';
-import { clampPanelCount } from '../core/uihelpers.js';
-import { makeChain } from './aiRun.js';
+import { updateProject } from '../store/db.js';
+import { clampPanelCount, setScript } from '../core/uihelpers.js';
+import { runAi } from './aiRun.js';
 import { toast } from './dialogs.js';
-import { el, field, projectScreen, errorMessage } from './common.js';
+import { el, field, projectScreen } from './common.js';
 
 export function render(container, ctx) {
   return projectScreen(container, ctx, 'Ssenariy', (root, project, save) => {
@@ -28,16 +28,14 @@ export function render(container, ctx) {
 
     ai.onclick = async () => {
       if (!project.idea.trim()) { toast("Avval g'oyani yozing", 'error'); return; }
-      ai.disabled = true; ai.textContent = 'Yozilmoqda...';
-      try {
-        const settings = loadSettings();
-        const chain = makeChain(settings, { onSwitch: (from, to) => toast(`${from} ishlamadi, ${to} ishlatilmoqda`) });
+      const text = await runAi(ai, 'Yozilmoqda...', async (settings, chain) => {
         const { value } = await chain.run('text', (p) => p.generateText(
           buildScriptPrompt(project.idea, project.language, project.panelCountTarget), { settings }));
-        script.value = value.trim();
-        project.script = script.value;
-        save.now();
-      } catch (e) { toast(errorMessage(e), 'error'); } finally { ai.disabled = false; ai.textContent = 'AI bilan yozish'; }
+        const out = value.trim();
+        await updateProject(project.id, (p) => setScript(p, out));
+        return out;
+      });
+      if (text !== undefined && !save.isDisposed()) { project.script = text; script.value = text; }
     };
 
     const check = el('label', { className: 'check' }, review, el('span', { textContent: "Avval kadrlarni ko'rib chiqish" }));

@@ -9,8 +9,6 @@ export function el(tag, props = {}, ...children) {
   return e;
 }
 
-export const errorMessage = (e) => (e && e.name === 'ProviderError' && e.message ? e.message : 'Xatolik yuz berdi');
-
 export function field(label, control) {
   return el('label', { className: 'field' }, el('span', { textContent: label }), control);
 }
@@ -26,14 +24,17 @@ export async function projectScreen(container, ctx, title, build) {
     return undefined;
   }
   let chain = Promise.resolve();
+  let disposed = false;
   const persist = () => {
+    if (disposed) return chain; // never write the stale whole object after leaving the screen
     chain = chain.then(() => saveProject(project)).catch(() => toast('Saqlab bo\'lmadi', 'error'));
     return chain;
   };
   const save = debounce(persist, 500);
+  save.isDisposed = () => disposed;
   save.now = () => { save.cancel(); return persist(); };
   const root = el('section', { className: 'card' }, el('h1', { textContent: title }));
   container.replaceChildren(root);
   await build(root, project, save);
-  return () => save.flush();
+  return () => { save.flush(); disposed = true; };
 }

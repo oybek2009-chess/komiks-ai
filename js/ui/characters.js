@@ -1,11 +1,10 @@
 import { uid } from '../core/project.js';
 import { buildCharacterSheetPrompt } from '../ai/prompts.js';
-import { loadSettings } from '../store/settings.js';
-import { saveImage, imageURL } from '../store/db.js';
-import { validateImageFile } from '../core/uihelpers.js';
-import { makeChain } from './aiRun.js';
+import { saveImage, imageURL, updateProject } from '../store/db.js';
+import { validateImageFile, setCharacterImage, ensureSeeds } from '../core/uihelpers.js';
+import { runAi } from './aiRun.js';
 import { toast } from './dialogs.js';
-import { el, field, projectScreen, errorMessage } from './common.js';
+import { el, field, projectScreen } from './common.js';
 
 const SHEET_RECT = { x: 0, y: 0, w: 1024, h: 1024 };
 
@@ -14,8 +13,11 @@ export function render(container, ctx) {
     const grid = el('div', { className: 'grid' });
 
     async function setImage(c, blob, thumb) {
-      c.refImageId = await saveImage(blob, c.refImageId ?? undefined);
-      await save.now();
+      const imageId = await saveImage(blob, c.refImageId ?? undefined);
+      // Persist only this field against the stored project (character may be gone / project edited elsewhere).
+      await updateProject(project.id, (p) => setCharacterImage(p, c.id, imageId));
+      if (save.isDisposed()) return;
+      c.refImageId = imageId;
       await showThumb(c, thumb);
     }
     async function showThumb(c, thumb) {
@@ -45,14 +47,11 @@ export function render(container, ctx) {
       };
       const gen = el('button', { className: 'primary', textContent: 'Rasm yaratish' });
       gen.onclick = async () => {
-        gen.disabled = true; gen.textContent = 'Chizilmoqda...';
-        try {
-          const settings = loadSettings();
-          const chain = makeChain(settings, { onSwitch: (from, to) => toast(`${from} ishlamadi, ${to} ishlatilmoqda`) });
+        await runAi(gen, 'Chizilmoqda...', async (settings, chain) => {
           const { value } = await chain.run('image', (p) => p.generateImage(
             buildCharacterSheetPrompt(c, project.style), { settings, refs: [], rect: SHEET_RECT, seed: c.seed }));
           await setImage(c, value, thumb);
-        } catch (e) { toast(errorMessage(e), 'error'); } finally { gen.disabled = false; gen.textContent = 'Rasm yaratish'; }
+        });
       };
       const del = el('button', { className: 'danger', textContent: "O'chirish", onclick: () => {
         project.characters = project.characters.filter((x) => x.id !== c.id);
@@ -73,6 +72,7 @@ export function render(container, ctx) {
       save.now(); draw();
     } });
     root.append(add, grid);
+    if (ensureSeeds(project.characters)) save.now();
     draw();
   });
 }
