@@ -45,7 +45,8 @@ export async function render(container, ctx) {
       exp.onclick = () => withBusy(exp, toast, async () => {
         const full = await getProject(p.id);
         if (!full) throw new Error('Loyiha topilmadi');
-        await downloadProjectJSON(full);
+        const missing = await downloadProjectJSON(full);
+        if (missing) toast(`${missing} ta rasm topilmadi, faylga kiritilmadi`, 'error');
       });
       row.append(
         el('button', { className: 'primary', textContent: 'Ochish', onclick: () => ctx.navigate('script', p.id) }),

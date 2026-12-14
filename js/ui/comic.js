@@ -27,7 +27,16 @@ export async function render(container, ctx) {
   let abort = null;
   let disposed = false;
   const cleanup = await projectScreen(container, ctx, 'Komiks', (root, project, save) => {
-    const locked = () => abort !== null;
+    let exporting = false;
+    const locked = () => abort !== null || exporting;
+    const runExport = async (btn, fn) => {
+      if (locked()) return;
+      exporting = true;
+      big.disabled = true;
+      await withBusy(btn, toast, fn);
+      exporting = false;
+      if (!disposed) draw();
+    };
     const pagesBox = el('div', { className: 'pages' });
     const actions = el('div', { className: 'row' });
     const status = el('p', { className: 'muted' });
@@ -37,7 +46,7 @@ export async function render(container, ctx) {
     const progress = el('div', { className: 'row progress', hidden: true }, bar, stage, stop);
     const big = el('button', { className: 'primary big', textContent: 'GENERATSIYA', onclick: () => run('all') });
     const pdf = el('button', { textContent: 'PDF yuklab olish' });
-    pdf.onclick = () => withBusy(pdf, toast, () => downloadPDF(project));
+    pdf.onclick = () => runExport(pdf, () => downloadPDF(project));
     root.append(el('div', { className: 'row' }, big, pdf), progress, status, actions, pagesBox);
 
     function panelEl(page, panel, rect, index) {
@@ -71,7 +80,7 @@ export async function render(container, ctx) {
       }
       sel.onchange = () => { page.template = Number(sel.value); draw(); save(); };
       const png = el('button', { textContent: 'PNG yuklab olish', disabled: locked() });
-      png.onclick = () => withBusy(png, toast, () => downloadPagePNG(project, n - 1));
+      png.onclick = () => runExport(png, () => downloadPagePNG(project, n - 1));
       return el('div', { className: 'page-wrap' },
         el('div', { className: 'row' }, el('strong', { textContent: `${n}-sahifa` }), sel, png), sheet);
     }

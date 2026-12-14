@@ -3,6 +3,7 @@ import { serializeProject } from '../core/project.js';
 import { projectImageIds } from '../store/imagerefs.js';
 import { getImage } from '../store/db.js';
 import { renderPage } from './render.js';
+import { bytesToDataUrl } from './imagedata.js';
 import { pngName, pdfName, jsonName } from './names.js';
 
 const JSPDF_URL = 'https://cdn.jsdelivr.net/npm/jspdf@2/dist/jspdf.umd.min.js';
@@ -38,11 +39,13 @@ export function loadJsPdf() {
   if (!jsPdfPromise) {
     jsPdfPromise = new Promise((resolve, reject) => {
       const s = document.createElement('script');
+      const timer = setTimeout(() => { s.remove(); reject(new Error(PDF_LOAD_ERROR)); }, 20000);
+      const fail = () => { clearTimeout(timer); s.remove(); reject(new Error(PDF_LOAD_ERROR)); };
       s.src = JSPDF_URL;
-      s.onload = () => (window.jspdf?.jsPDF ? resolve(window.jspdf.jsPDF) : reject(new Error(PDF_LOAD_ERROR)));
-      s.onerror = () => reject(new Error(PDF_LOAD_ERROR));
+      s.onload = () => { clearTimeout(timer); if (window.jspdf?.jsPDF) resolve(window.jspdf.jsPDF); else fail(); };
+      s.onerror = fail;
       document.head.append(s);
-    }).catch((e) => { jsPdfPromise = null; throw new Error(PDF_LOAD_ERROR); });
+    }).catch(() => { jsPdfPromise = null; throw new Error(PDF_LOAD_ERROR); });
   }
   return jsPdfPromise;
 }
@@ -62,29 +65,34 @@ export async function downloadPDF(project) {
   doc.save(pdfName(project.name));
 }
 
-const blobToDataURL = (blob) => new Promise((res, rej) => {
-  const r = new FileReader();
-  r.onload = () => res(r.result);
-  r.onerror = () => rej(r.error);
-  r.readAsDataURL(blob);
-});
+async function blobToDataURL(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return bytesToDataUrl(bytes, blob.type);
+}
 
+// Returns the number of referenced images that were missing from the store.
 export async function downloadProjectJSON(project) {
   const images = new Map();
+  let missing = 0;
   for (const id of projectImageIds(project)) {
     const blob = await getImage(id);
-    if (blob) images.set(id, await blobToDataURL(blob));
+    if (blob) images.set(id, await blobToDataURL(blob)); else missing++;
   }
   const json = serializeProject(project, images);
   downloadBlob(new Blob([json], { type: 'application/json' }), jsonName(project.name));
+  return missing;
 }
 
+const OWN_MESSAGES = new Set([PDF_LOAD_ERROR, "Sahifalar yo'q", 'Sahifa topilmadi', 'Loyiha topilmadi']);
+
 // Wraps an export action on a button: busy label, disabled, Uzbek error toast.
-export async function withBusy(btn, toast, fn) {
+// isDisabled() says whether the button should be disabled once finished.
+export async function withBusy(btn, toast, fn, isDisabled = () => false) {
   const label = btn.textContent;
   btn.disabled = true;
   btn.textContent = 'Tayyorlanmoqda...';
   try { await fn(); } catch (e) {
-    toast(e?.message === PDF_LOAD_ERROR || e?.message === "Sahifalar yo'q" ? e.message : "Eksport qilib bo'lmadi", 'error');
-  } finally { btn.textContent = label; btn.disabled = false; }
+    console.error(e);
+    toast(OWN_MESSAGES.has(e?.message) ? e.message : "Eksport qilib bo'lmadi", 'error');
+  } finally { btn.textContent = label; btn.disabled = isDisabled(); }
 }
