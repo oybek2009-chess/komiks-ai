@@ -130,7 +130,7 @@ async function pollImage(body, env, cors) {
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > MAX_PROMPT) return json({ error: 'prompt' }, 400, cors);
   const q = new URLSearchParams({ width: clamp(width), height: clamp(height) });
   if (seed != null && Number.isFinite(Number(seed))) q.set('seed', String(Math.trunc(Number(seed))));
-  if (typeof model === 'string' && /^[a-z0-9.\-]+$/i.test(model)) q.set('model', model);
+  if (typeof model === 'string' && /^[a-z0-9][a-z0-9.\-]*(\/[a-z0-9][a-z0-9.\-]*)?$/i.test(model)) q.set('model', model);
   q.set('nologo', 'true');
   let upstream;
   try {

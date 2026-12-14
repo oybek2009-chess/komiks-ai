@@ -130,3 +130,12 @@ test('worker rate_limited 429 is not followed by a pollinations fallback', async
   await assert.rejects(server.generateImage('d', { settings, rect }), (e) => e.kind === 'quota');
   assert.equal(calls.length, 2);
 });
+
+test('default pollinations models are vendor-prefixed and sent as-is in the JSON body', async () => {
+  const { DEFAULTS } = await import('../js/core/defaults.js');
+  assert.equal(DEFAULTS.models.pollinations.text, 'openai/gpt-5.4-nano');
+  assert.equal(DEFAULTS.models.pollinations.image, 'black-forest-labs/flux.1-schnell');
+  mock((url) => (url.endsWith('/gemini/generate') ? json({ error: 'x' }, 429) : json({ choices: [{ message: { content: 'p' } }] })));
+  await server.generateText('hi', { settings: { proxyUrl: 'https://proxy.example', models: {} } });
+  assert.equal(JSON.parse(calls[1].init.body).model, 'openai/gpt-5.4-nano');
+});

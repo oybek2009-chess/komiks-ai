@@ -226,3 +226,9 @@ test('invalid JSON body -> blocked', async () => {
   mock(() => new Response('not json', { status: 200 }));
   await assert.rejects(openai.generateText('p', { settings }), (e) => e.kind === 'blocked');
 });
+
+test('pollinations direct image: slash in model is URL-encoded in the query', async () => {
+  mock(() => new Response(new Uint8Array([1]), { status: 200, headers: { 'content-type': 'image/png' } }));
+  await pollinations.generateImage('cat', { settings: { keys: { pollinations: 'tok-1234' }, models: { pollinations: { image: 'black-forest-labs/flux.1-schnell' } } }, rect });
+  assert.ok(calls[0].url.includes('model=black-forest-labs%2Fflux.1-schnell'));
+});

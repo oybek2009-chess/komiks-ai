@@ -7,7 +7,7 @@ export const DEFAULTS = {
   models: {
     gemini: { text: 'gemini-3.5-flash', image: 'gemini-2.5-flash-image' },
     openai: { text: 'gpt-4.1-mini', image: 'gpt-image-1' },
-    pollinations: { text: 'openai', image: 'flux' },
+    pollinations: { text: 'openai/gpt-5.4-nano', image: 'black-forest-labs/flux.1-schnell' },
   },
   styles: ['Manga', 'Amerika komiksi', 'Multfilm', 'Realistik', 'Akvarel', 'Piksel art', 'Qora-oq noir'],
   templates: [1, 2, 3, 4, 6],

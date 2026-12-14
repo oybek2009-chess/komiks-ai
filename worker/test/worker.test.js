@@ -263,3 +263,14 @@ test('image non-image upstream reports status and never the token', async () => 
   assert.deepEqual(JSON.parse(text), { error: 'upstream', status: 402 });
   assert.ok(!text.includes('POLL-TOKEN-ABC'));
 });
+
+test('image model: vendor-prefixed accepted and URL-encoded; a/b/c and ../x rejected', async () => {
+  mock(() => new Response(new Uint8Array([1]), { status: 200, headers: { 'content-type': 'image/png' } }));
+  await post('/pollinations/image', { prompt: 'cat', width: 512, height: 512, model: 'black-forest-labs/flux.1-schnell' });
+  assert.ok(calls[0].url.includes('model=black-forest-labs%2Fflux.1-schnell'));
+  assert.equal(new URL(calls[0].url).searchParams.get('model'), 'black-forest-labs/flux.1-schnell');
+  for (const model of ['a/b/c', '../x', 'a/', '/b']) {
+    await post('/pollinations/image', { prompt: 'cat', width: 512, height: 512, model });
+    assert.equal(new URL(calls.at(-1).url).searchParams.has('model'), false, model);
+  }
+});
