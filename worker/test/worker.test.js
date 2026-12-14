@@ -311,7 +311,9 @@ test('token image: upstream error or missing image gives 502 with status, no tok
     const res = await postEnv(withToken, '/pollinations/image', imgReq());
     assert.equal(res.status, 502);
     const text = await res.text();
-    assert.deepEqual(JSON.parse(text), { error: 'upstream', status });
+    const body = JSON.parse(text);
+    assert.equal(body.error, 'upstream');
+    assert.equal(body.status, status);
     assert.ok(!text.includes('POLL-TOKEN-ABC'));
   }
 });

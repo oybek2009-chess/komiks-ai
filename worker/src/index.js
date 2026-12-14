@@ -160,7 +160,11 @@ async function genImage(token, { prompt, width, height, seed, model }, cors) {
     return json({ error: 'upstream' }, 502, cors);
   }
   const fail = () => json({ error: 'upstream', status: upstream.status }, 502, cors);
-  if (!upstream.ok) return fail();
+  if (!upstream.ok) {
+    let detail = '';
+    try { detail = (await upstream.text()).split(token).join('[key]').slice(0, 300); } catch {}
+    return json({ error: 'upstream', status: upstream.status, detail }, 502, cors);
+  }
   let item;
   try { item = (await upstream.json())?.data?.[0]; } catch { return fail(); }
   if (typeof item?.b64_json === 'string' && item.b64_json) {
