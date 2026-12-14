@@ -7,7 +7,7 @@ import { buildTextBody, parseText, buildImageBody, parseImage } from './gemini.j
 const ID = 'server';
 const FALLBACK_KINDS = new Set(['quota', 'auth', 'server', 'network', 'timeout']);
 
-const proxy = (s) => String(s?.proxyUrl || DEFAULTS.proxyUrl || '').trim().replace(/\/+$/, '');
+const proxy = (s) => String(String(s?.proxyUrl ?? '').trim() || DEFAULTS.proxyUrl || '').trim().replace(/\/+$/, '');
 const model = (s, p, kind) => s?.models?.[p]?.[kind] || DEFAULTS.models[p][kind];
 
 async function post(settings, path, body, signal) {
