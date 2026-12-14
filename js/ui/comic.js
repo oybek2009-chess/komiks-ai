@@ -8,7 +8,8 @@ import { confirmPaidFor } from './aiRun.js';
 import { confirmDialog, toast } from './dialogs.js';
 import { downloadPagePNG, downloadPDF, withBusy } from '../export/export.js';
 import { mountBubble, openPanelEditor } from './bubbleEditor.js';
-import { el, projectScreen } from './common.js';
+import { el, chipGroup, projectScreen } from './common.js';
+import { icon, iconButton, busyTarget } from './icons.js';
 
 const STAGES = {
   script: 'Ssenariy yozilmoqda',
@@ -26,6 +27,7 @@ const TITLES = {
 export async function render(container, ctx) {
   let abort = null;
   let disposed = false;
+  let teardown = () => {};
   const cleanup = await projectScreen(container, ctx, 'Komiks', (root, project, save) => {
     let exporting = false;
     const locked = () => abort !== null || exporting;
@@ -38,16 +40,38 @@ export async function render(container, ctx) {
       if (!disposed) draw();
     };
     const pagesBox = el('div', { className: 'pages' });
-    const actions = el('div', { className: 'row' });
-    const status = el('p', { className: 'muted' });
+    const actions = el('div', { className: 'menu-items' });
+    const status = el('p', { className: 'status', role: 'status' });
     const bar = el('progress', { max: 1, value: 0 });
-    const stage = el('span', { className: 'muted' });
+    bar.setAttribute('aria-label', 'Jarayon');
+    const stage = el('span', { className: 'stage' });
     const stop = el('button', { textContent: 'Bekor qilish', onclick: () => abort?.abort() });
-    const progress = el('div', { className: 'row progress', hidden: true }, bar, stage, stop);
-    const big = el('button', { className: 'primary big', textContent: 'GENERATSIYA', onclick: () => run('all') });
-    const pdf = el('button', { textContent: 'PDF yuklab olish' });
+    const progress = el('div', { className: 'progress', hidden: true }, el('div', { className: 'progress-info' }, stage, bar), stop);
+    const big = el('button', { className: 'primary big', textContent: 'Generatsiya', onclick: () => run('all') });
+    const pdf = el('button', { type: 'button', textContent: 'PDF yuklab olish' });
     pdf.onclick = () => runExport(pdf, () => downloadPDF(project));
-    root.append(el('div', { className: 'row' }, big, pdf), progress, status, actions, pagesBox);
+
+    // Overflow menu (disclosure) with the secondary actions.
+    const menu = el('div', { className: 'menu', id: 'comic-more', hidden: true }, pdf, actions);
+    const more = iconButton('more', 'Boshqa amallar');
+    more.setAttribute('aria-expanded', 'false');
+    more.setAttribute('aria-controls', 'comic-more');
+    const setMenu = (open) => { menu.hidden = !open; more.setAttribute('aria-expanded', String(open)); };
+    more.onclick = () => setMenu(menu.hidden);
+    const wrap = el('div', { className: 'menu-wrap' }, menu, more);
+    const onDocDown = (e) => { if (!menu.hidden && !wrap.contains(e.target)) setMenu(false); };
+    const onKey = (e) => { if (e.key === 'Escape' && !menu.hidden) { setMenu(false); more.focus(); } };
+    document.addEventListener('pointerdown', onDocDown);
+    document.addEventListener('keydown', onKey);
+    document.body.classList.add('has-actionbar');
+    teardown = () => {
+      document.removeEventListener('pointerdown', onDocDown);
+      document.removeEventListener('keydown', onKey);
+      document.body.classList.remove('has-actionbar');
+    };
+
+    root.append(status, el('div', { className: 'stage-bg' }, pagesBox),
+      el('div', { className: 'actionbar' }, big, progress, wrap));
 
     function panelEl(page, panel, rect, index) {
       const p = el('div', { className: 'panel' });
@@ -60,13 +84,13 @@ export async function render(container, ctx) {
         p.append(img);
         imageURL(panel.imageId).then((u) => { if (u && !disposed) img.src = u; });
       } else {
-        p.append(el('div', { className: 'empty', textContent: panel.status === 'error' ? (panel.error || 'Xatolik') : `Kadr ${index + 1}` }));
+        p.append(el('div', { className: `empty${panel.status === 'error' ? ' error' : ''}`, textContent: panel.status === 'error' ? (panel.error || 'Xatolik') : `Kadr ${index + 1}` }));
       }
       if (panel.provider) p.append(el('span', { className: 'badge', textContent: panel.provider }));
       for (const d of panel.dialogue ?? []) mountBubble(p, d, rect, { isLocked: locked, onChange: () => save() });
       p.append(el('div', { className: 'pbar' },
-        el('button', { textContent: 'Qayta chizish', disabled: locked(), onclick: () => run('images', [panel.id]) }),
-        el('button', { textContent: 'Tahrir', disabled: locked(), onclick: () => openPanelEditor(project, panel, () => { draw(); save(); }) })));
+        iconButton('redraw', 'Qayta chizish', { className: 'light', disabled: locked(), onclick: () => run('images', [panel.id]) }),
+        iconButton('edit', 'Tahrir', { className: 'light', disabled: locked(), onclick: () => openPanelEditor(project, panel, () => { draw(); save(); }) })));
       return p;
     }
 
@@ -74,24 +98,27 @@ export async function render(container, ctx) {
       const rects = panelRects(page.template);
       const sheet = el('div', { className: 'page' });
       page.panels.forEach((panel, i) => { if (rects[i]) sheet.append(panelEl(page, panel, rects[i], i)); });
-      const sel = el('select', { disabled: locked() });
-      for (const t of templateOptions(page.panels.length, page.template)) {
-        sel.append(el('option', { value: t, textContent: `${t} kadr`, selected: t === page.template }));
-      }
-      sel.onchange = () => { page.template = Number(sel.value); draw(); save(); };
-      const png = el('button', { textContent: 'PNG yuklab olish', disabled: locked() });
-      png.onclick = () => runExport(png, () => downloadPagePNG(project, n - 1));
+      const templates = chipGroup(`${n}-sahifa shabloni`,
+        templateOptions(page.panels.length, page.template).map((t) => [t, String(t)]), page.template,
+        (t) => { page.template = t; draw(); save(); }, { small: true, disabled: locked() });
+      const png = el('button', { type: 'button', className: 'icon-pill', disabled: locked() }, icon('download', 18), el('span', { textContent: 'PNG' }));
+      png.setAttribute('aria-label', 'PNG yuklab olish');
+      png.title = 'PNG yuklab olish';
+      png.onclick = () => runExport(busyTarget(png), () => downloadPagePNG(project, n - 1));
       return el('div', { className: 'page-wrap' },
-        el('div', { className: 'row' }, el('strong', { textContent: `${n}-sahifa` }), sel, png), sheet);
+        el('div', { className: 'page-head' }, el('strong', { textContent: `${n}-sahifa` }), templates, png), sheet);
     }
 
     function draw() {
       const pages = project.pages.filter((pg) => pg.panels.length);
       pagesBox.replaceChildren(...(pages.length
         ? pages.map((pg, i) => pageEl(pg, i + 1))
-        : [el('p', { className: 'muted', textContent: "Hali kadrlar yo'q. GENERATSIYA tugmasini bosing." })]));
-      actions.replaceChildren(...runActions(project).map((a) =>
-        el('button', { textContent: a.label, disabled: locked(), onclick: () => run(a.mode) })));
+        : [el('div', { className: 'empty-state' },
+          el('h2', { textContent: "Hali kadrlar yo'q" }),
+          el('p', { textContent: 'Generatsiya tugmasini bosing.' }))]));
+      const list = runActions(project);
+      actions.replaceChildren(...list.map((a) =>
+        el('button', { type: 'button', textContent: a.label, disabled: locked(), onclick: () => { setMenu(false); run(a.mode); } })));
       big.disabled = locked();
       pdf.disabled = locked() || !pages.length;
     }
@@ -117,6 +144,8 @@ export async function render(container, ctx) {
       if (disposed || locked()) return;
       abort = new AbortController();
       progress.hidden = false;
+      big.hidden = true;
+      setMenu(false);
       status.textContent = '';
       stage.textContent = '';
       bar.value = 0;
@@ -136,12 +165,12 @@ export async function render(container, ctx) {
         else { status.textContent = e?.message || 'Xatolik yuz berdi'; toast(status.textContent, 'error'); }
       } finally {
         abort = null;
-        if (!disposed) { progress.hidden = true; draw(); }
+        if (!disposed) { progress.hidden = true; big.hidden = false; draw(); }
       }
     }
 
     draw();
-  });
+  }, 'comic');
   if (!cleanup) return undefined;
-  return () => { disposed = true; abort?.abort(); cleanup(); };
+  return () => { disposed = true; abort?.abort(); teardown(); cleanup(); };
 }

@@ -55,3 +55,17 @@ export function normalizeStyle(text) {
   const t = String(text ?? '').trim();
   return t ? t : null;
 }
+
+// Project card cover: the first panel image that exists, else null.
+export function coverImageId(project) {
+  for (const pg of project?.pages ?? []) {
+    for (const p of pg.panels ?? []) if (p.imageId) return p.imageId;
+  }
+  return null;
+}
+
+// Letter for the placeholder cover (first character, uppercased); 'K' when blank.
+export function projectInitial(name) {
+  const first = Array.from(String(name ?? '').trim())[0];
+  return first ? first.toUpperCase() : 'K';
+}

@@ -1,6 +1,7 @@
 import { bubbleLayout, moveBox, resizeBox, toFraction, defaultBubbleBox, FONT_FAMILY, BUBBLE_FONT_WEIGHT, INK, STROKE } from '../core/comicmath.js';
 import { measureText } from '../export/render.js';
 import { el } from './common.js';
+import { iconButton } from './icons.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const svgEl = (tag, attrs) => {
@@ -87,6 +88,7 @@ export function openPanelEditor(project, panel, onSave) {
   const lines = (panel.dialogue ?? []).map((d) => ({ ...d }));
   const overlay = el('div', { className: 'overlay' });
   const dialog = el('div', { className: 'dialog wide', role: 'dialog' });
+  dialog.setAttribute('aria-modal', 'true');
   const desc = el('textarea', { rows: 3, value: panel.description ?? '' });
   const list = el('div', { className: 'lines' });
 
@@ -106,13 +108,13 @@ export function openPanelEditor(project, panel, onSave) {
       const kind = el('select');
       for (const [v, t] of KINDS) kind.append(el('option', { value: v, textContent: t, selected: line.kind === v }));
       kind.onchange = () => { line.kind = kind.value; };
-      const del = el('button', { className: 'danger', textContent: "O'chirish", onclick: () => { lines.splice(i, 1); drawLines(); } });
+      const del = iconButton('trash', "O'chirish", { className: 'danger', onclick: () => { lines.splice(i, 1); drawLines(); } });
       list.append(el('div', { className: 'line' }, text, el('div', { className: 'row' }, kind, speakerSelect(line), del)));
     });
   }
 
   const add = el('button', {
-    textContent: "+ Qator qo'shish",
+    className: 'add-line', textContent: "+ Qator qo'shish",
     onclick: () => {
       const box = defaultBubbleBox(lines, 'speech');
       lines.push({ characterId: null, text: '', kind: 'speech', ...box });
@@ -135,7 +137,7 @@ export function openPanelEditor(project, panel, onSave) {
     el('h2', { textContent: 'Kadrni tahrirlash' }),
     el('label', { className: 'field' }, el('span', { textContent: 'Tavsif (rasm uchun)' }), desc),
     el('h2', { textContent: 'Dialoglar' }), list, add,
-    el('div', { className: 'row' }, el('button', { textContent: 'Bekor qilish', onclick: close }), save));
+    el('div', { className: 'actions' }, el('button', { textContent: 'Bekor qilish', onclick: close }), save));
   overlay.append(dialog);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
   document.addEventListener('keydown', onKey);

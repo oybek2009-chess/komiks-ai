@@ -26,7 +26,7 @@ export function confirmDialog(title, message, okLabel = 'OK', { danger = true } 
     const p = document.createElement('p');
     p.textContent = message;
     const row = document.createElement('div');
-    row.className = 'row';
+    row.className = 'actions';
     const cancel = document.createElement('button');
     cancel.textContent = 'Bekor qilish';
     const ok = document.createElement('button');

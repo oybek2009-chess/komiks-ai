@@ -15,11 +15,12 @@ export function field(label, control) {
 
 // Loads the project and builds the screen; handles "not found" and debounced autosave.
 // build(root, project, save) -> save() schedules a 500 ms autosave; save.now() persists immediately.
-export async function projectScreen(container, ctx, title, build) {
+// root is <section class="screen screen-<variant>"> starting with the <h1> title.
+export async function projectScreen(container, ctx, title, build, variant = '') {
   const project = ctx.projectId ? await getProject(ctx.projectId) : null;
   if (!project) {
-    container.replaceChildren(el('section', { className: 'card' },
-      el('h1', { textContent: 'Loyiha topilmadi' }),
+    container.replaceChildren(el('section', { className: 'empty-state' },
+      el('h2', { textContent: 'Loyiha topilmadi' }),
       el('button', { className: 'primary', textContent: 'Loyihalarga qaytish', onclick: () => ctx.navigate('projects') })));
     return undefined;
   }
@@ -33,8 +34,26 @@ export async function projectScreen(container, ctx, title, build) {
   const save = debounce(persist, 500);
   save.isDisposed = () => disposed;
   save.now = () => { save.cancel(); return persist(); };
-  const root = el('section', { className: 'card' }, el('h1', { textContent: title }));
+  const root = el('section', { className: `screen${variant ? ` screen-${variant}` : ''}` }, el('h1', { textContent: title }));
   container.replaceChildren(root);
   await build(root, project, save);
   return () => { save.flush(); disposed = true; };
 }
+
+// Segmented chip group (buttons with aria-pressed). onPick(value) is called on change.
+export function chipGroup(label, options, current, onPick, { small = false, disabled = false } = {}) {
+  const group = el('div', { className: `seg${small ? ' small' : ''}`, role: 'group' });
+  group.setAttribute('aria-label', label);
+  const buttons = options.map(([value, text]) => {
+    const b = el('button', { type: 'button', className: 'chip', textContent: text, disabled });
+    b.setAttribute('aria-pressed', String(value === current));
+    b.onclick = () => {
+      for (const x of buttons) x.setAttribute('aria-pressed', String(x === b));
+      onPick(value);
+    };
+    return b;
+  });
+  group.append(...buttons);
+  return group;
+}
+

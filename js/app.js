@@ -64,4 +64,8 @@ async function renderRoute() {
 }
 
 window.addEventListener('hashchange', renderRoute);
+const topbar = document.querySelector('.topbar');
+const onScroll = () => topbar?.classList.toggle('scrolled', window.scrollY > 4);
+window.addEventListener('scroll', onScroll, { passive: true });
+onScroll();
 renderRoute();

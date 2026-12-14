@@ -4,17 +4,19 @@ import { updateProject } from '../store/db.js';
 import { clampPanelCount, setScript } from '../core/uihelpers.js';
 import { runAi } from './aiRun.js';
 import { toast } from './dialogs.js';
-import { el, field, projectScreen } from './common.js';
+import { el, field, chipGroup, projectScreen } from './common.js';
 
 export function render(container, ctx) {
   return projectScreen(container, ctx, 'Ssenariy', (root, project, save) => {
     const idea = el('textarea', { rows: 3, value: project.idea ?? '', placeholder: "Komiks g'oyasini yozing..." });
-    const script = el('textarea', { rows: 12, value: project.script ?? '', placeholder: 'Ssenariy matni...' });
+    const script = el('textarea', { rows: 16, value: project.script ?? '', placeholder: 'Ssenariy matni...' });
     const count = el('input', { type: 'number', min: 1, max: 24, value: project.panelCountTarget ?? 8 });
-    const template = el('select');
-    for (const n of DEFAULTS.templates) template.append(el('option', { value: n, textContent: `${n} kadr`, selected: n === project.defaultTemplate }));
+    count.setAttribute('aria-label', 'Kadrlar soni (1-24)');
+    const template = chipGroup('Sahifa shabloni', DEFAULTS.templates.map((n) => [n, String(n)]), project.defaultTemplate,
+      (n) => { project.defaultTemplate = n; save(); });
     const review = el('input', { type: 'checkbox', checked: !!project.reviewBeforeImages });
     const lang = el('select');
+    lang.setAttribute('aria-label', 'Til');
     for (const [v, t] of [['uz', "O'zbekcha"], ['en', 'English'], ['ru', 'Русский']]) lang.append(el('option', { value: v, textContent: t, selected: v === project.language }));
     const ai = el('button', { className: 'primary', textContent: 'AI bilan yozish' });
 
@@ -22,7 +24,6 @@ export function render(container, ctx) {
     script.oninput = () => { project.script = script.value; save(); };
     count.oninput = () => { if (count.value !== '') { project.panelCountTarget = clampPanelCount(count.value); save(); } };
     count.onchange = () => { project.panelCountTarget = clampPanelCount(count.value); count.value = project.panelCountTarget; save(); };
-    template.onchange = () => { project.defaultTemplate = Number(template.value); save(); };
     review.onchange = () => { project.reviewBeforeImages = review.checked; save(); };
     lang.onchange = () => { project.language = lang.value; save(); };
 
@@ -38,11 +39,14 @@ export function render(container, ctx) {
       if (text !== undefined && !save.isDisposed()) { project.script = text; script.value = text; }
     };
 
-    const check = el('label', { className: 'check' }, review, el('span', { textContent: "Avval kadrlarni ko'rib chiqish" }));
+    const setting = (label, control) => el('div', { className: 'setting' }, el('span', { className: 'pill-label', textContent: label }), control);
     root.append(
-      field("G'oya", idea), el('div', { className: 'row' }, ai),
-      field('Ssenariy', script),
-      el('div', { className: 'row' }, field('Kadrlar soni (1-24)', count), field('Sahifa shabloni', template), field('Til', lang)),
-      check);
-  });
+      el('div', { className: 'idea-box' }, field("G'oya", idea), el('div', { className: 'idea-actions' }, ai)),
+      el('div', { className: 'settings-row' },
+        setting('Kadrlar soni (1-24)', el('div', { className: 'count-pill' }, count)),
+        setting('Sahifa shabloni', template),
+        setting('Til', el('div', { className: 'select-pill' }, lang)),
+        el('label', { className: 'check' }, review, el('span', { textContent: "Avval kadrlarni ko'rib chiqish" }))),
+      field('Ssenariy', script));
+  }, 'script');
 }

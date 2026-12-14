@@ -5,12 +5,13 @@ import { validateImageFile, setCharacterImage, ensureSeeds } from '../core/uihel
 import { runAi } from './aiRun.js';
 import { toast } from './dialogs.js';
 import { el, field, projectScreen } from './common.js';
+import { icon, iconButton } from './icons.js';
 
 const SHEET_RECT = { x: 0, y: 0, w: 1024, h: 1024 };
 
 export function render(container, ctx) {
   return projectScreen(container, ctx, 'Personajlar', (root, project, save) => {
-    const grid = el('div', { className: 'grid' });
+    const grid = el('div', { className: 'masonry' });
 
     async function setImage(c, blob, thumb) {
       const imageId = await saveImage(blob, c.refImageId ?? undefined);
@@ -20,12 +21,13 @@ export function render(container, ctx) {
       c.refImageId = imageId;
       await showThumb(c, thumb);
     }
+    const noImage = () => el('div', { className: 'portrait-empty' }, el('span', { textContent: "Rasm yo'q" }));
     async function showThumb(c, thumb) {
       thumb.replaceChildren();
-      if (!c.refImageId) { thumb.append(el('span', { className: 'muted', textContent: "Rasm yo'q" })); return; }
+      if (!c.refImageId) { thumb.append(noImage()); return; }
       const url = await imageURL(c.refImageId);
-      if (url) thumb.append(el('img', { src: url, alt: c.name, style: 'max-width:100%;max-height:200px;border:2px solid var(--ink);border-radius:8px' }));
-      else thumb.append(el('span', { className: 'muted', textContent: "Rasm yo'q" }));
+      if (url) thumb.append(el('img', { src: url, alt: c.name }));
+      else thumb.append(noImage());
     }
 
     function card(c) {
@@ -33,11 +35,11 @@ export function render(container, ctx) {
       const desc = el('textarea', { rows: 4, value: c.description ?? '', placeholder: "Tashqi ko'rinishi, kiyimi, xarakteri..." });
       name.oninput = () => { c.name = name.value; save(); };
       desc.oninput = () => { c.description = desc.value; save(); };
-      const thumb = el('div', { className: 'thumb' });
+      const thumb = el('div', { className: 'portrait' });
       showThumb(c, thumb);
 
       const file = el('input', { type: 'file', accept: 'image/*', hidden: true });
-      const upload = el('button', { textContent: 'Rasm yuklash', onclick: () => file.click() });
+      const upload = el('button', { textContent: 'Yuklash', onclick: () => file.click() });
       file.onchange = async () => {
         const f = file.files[0]; file.value = '';
         if (!f) return;
@@ -53,26 +55,28 @@ export function render(container, ctx) {
           await setImage(c, value, thumb);
         });
       };
-      const del = el('button', { className: 'danger', textContent: "O'chirish", onclick: () => {
+      const del = iconButton('trash', "O'chirish", { className: 'danger', onclick: () => {
         project.characters = project.characters.filter((x) => x.id !== c.id);
         save.now(); draw();
       } });
-      return el('article', { className: 'card' },
-        field('Ismi', name), field('Tavsif', desc), thumb,
-        el('p', { className: 'muted', textContent: `Seed: ${c.seed}` }),
-        el('div', { className: 'row' }, upload, gen, del), file);
+      return el('article', { className: 'card char-card' },
+        thumb, field('Ismi', name), field('Tavsif', desc),
+        el('p', { className: 'muted seed', textContent: `Seed: ${c.seed}` }),
+        el('div', { className: 'row card-actions' }, gen, upload, el('span', { className: 'spacer' }), del), file);
     }
 
-    function draw() {
-      grid.replaceChildren(...project.characters.map(card));
-      if (!project.characters.length) grid.append(el('p', { className: 'muted', textContent: "Hali personaj yo'q." }));
-    }
-    const add = el('button', { className: 'primary', textContent: "Personaj qo'shish", onclick: () => {
+    const add = el('button', { type: 'button', className: 'add-card', onclick: () => {
       project.characters.push({ id: uid(), name: '', description: '', refImageId: null, seed: 1 + Math.floor(Math.random() * 999999) });
       save.now(); draw();
-    } });
-    root.append(add, grid);
+      [...grid.querySelectorAll('.char-card input[type=text]')].at(-1)?.focus();
+    } }, el('span', { className: 'plus' }, icon('plus', 24)), el('span', { textContent: "Personaj qo'shish" }));
+
+    function draw() {
+      grid.replaceChildren(add, ...project.characters.map(card));
+      if (!project.characters.length) grid.append(el('p', { className: 'muted', textContent: "Hali personaj yo'q." }));
+    }
+    root.append(grid);
     if (ensureSeeds(project.characters)) save.now();
     draw();
-  });
+  }, 'characters');
 }
