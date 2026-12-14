@@ -1,0 +1,155 @@
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import gemini from '../js/ai/providers/gemini.js';
+import openai from '../js/ai/providers/openai.js';
+import pollinations from '../js/ai/providers/pollinations.js';
+import { PROVIDERS } from '../js/ai/providers/index.js';
+import { ProviderError } from '../js/ai/errors.js';
+
+const realFetch = globalThis.fetch;
+let calls;
+function mock(handler) {
+  calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    return handler(String(url), init);
+  };
+}
+const json = (obj, status = 200, headers = {}) =>
+  new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', ...headers } });
+const B64 = Buffer.from('PNGDATA').toString('base64');
+const settings = {
+  keys: { gemini: 'GKEY-123', openai: 'OKEY-456', pollinations: '' },
+  models: { gemini: { text: 'gt', image: 'gi' }, openai: { text: 'ot', image: 'oi' }, pollinations: { text: 'pt', image: 'pi' } },
+};
+const rect = { w: 400, h: 300 };
+
+beforeEach(() => { calls = []; });
+afterEach(() => { globalThis.fetch = realFetch; });
+
+test('registry has all three providers', () => {
+  assert.deepEqual(Object.keys(PROVIDERS).sort(), ['gemini', 'openai', 'pollinations']);
+  assert.equal(gemini.paid, true);
+  assert.equal(openai.paid, true);
+  assert.equal(pollinations.paid, false);
+});
+
+test('isConfigured depends on keys', () => {
+  assert.equal(gemini.isConfigured({ keys: { gemini: '' } }), false);
+  assert.equal(gemini.isConfigured({ keys: { gemini: 'x' } }), true);
+  assert.equal(openai.isConfigured({ keys: { openai: '  ' } }), false);
+  assert.equal(openai.isConfigured({ keys: { openai: 'x' } }), true);
+  assert.equal(pollinations.isConfigured({ keys: {} }), true);
+});
+
+test('gemini image: key header, aspect ratio, blob result, refs before text', async () => {
+  mock(() => json({ candidates: [{ content: { parts: [{ text: 'hi' }, { inlineData: { mimeType: 'image/png', data: B64 } }] } }] }));
+  const ref = new Blob(['ref'], { type: 'image/jpeg' });
+  const blob = await gemini.generateImage('a cat', { settings, refs: [ref], rect, seed: 1 });
+  assert.ok(blob instanceof Blob);
+  assert.equal(blob.type, 'image/png');
+  assert.equal(await blob.text(), 'PNGDATA');
+  const c = calls[0];
+  assert.match(c.url, /models\/gi:generateContent$/);
+  assert.ok(!c.url.includes('GKEY'));
+  assert.equal(c.init.headers['x-goog-api-key'], 'GKEY-123');
+  const body = JSON.parse(c.init.body);
+  assert.deepEqual(body.generationConfig.responseModalities, ['IMAGE']);
+  assert.equal(body.generationConfig.imageConfig.aspectRatio, '4:3');
+  const parts = body.contents[0].parts;
+  assert.ok(parts[0].inlineData.data);
+  assert.equal(parts[0].inlineData.mimeType, 'image/jpeg');
+  assert.equal(parts[parts.length - 1].text, 'a cat');
+});
+
+test('gemini without image part -> blocked', async () => {
+  mock(() => json({ candidates: [{ content: { parts: [{ text: 'sorry' }] } }] }));
+  await assert.rejects(gemini.generateImage('x', { settings, refs: [], rect }), (e) => e instanceof ProviderError && e.kind === 'blocked');
+  mock(() => json({ promptFeedback: { blockReason: 'SAFETY' } }));
+  await assert.rejects(gemini.generateText('x', { settings }), (e) => e.kind === 'blocked');
+});
+
+test('gemini text json mode', async () => {
+  mock(() => json({ candidates: [{ content: { parts: [{ text: '{"a":1}' }] } }] }));
+  const t = await gemini.generateText('p', { settings, json: true });
+  assert.equal(t, '{"a":1}');
+  assert.equal(JSON.parse(calls[0].init.body).generationConfig.responseMimeType, 'application/json');
+  assert.match(calls[0].url, /models\/gt:generateContent$/);
+});
+
+test('openai image without refs -> generations, with refs -> edits', async () => {
+  mock(() => json({ data: [{ b64_json: B64 }] }));
+  const b = await openai.generateImage('p', { settings, refs: [], rect });
+  assert.equal(await b.text(), 'PNGDATA');
+  assert.match(calls[0].url, /\/v1\/images\/generations$/);
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer OKEY-456');
+  const body = JSON.parse(calls[0].init.body);
+  assert.equal(body.model, 'oi');
+  assert.match(body.size, /^\d+x\d+$/);
+
+  mock(() => json({ data: [{ b64_json: B64 }] }));
+  await openai.generateImage('p', { settings, refs: [new Blob(['a']), new Blob(['b'])], rect });
+  assert.match(calls[0].url, /\/v1\/images\/edits$/);
+  const fd = calls[0].init.body;
+  assert.ok(fd instanceof FormData);
+  assert.equal(fd.getAll('image[]').length, 2);
+  assert.equal(fd.get('model'), 'oi');
+  assert.equal(fd.get('prompt'), 'p');
+  assert.match(fd.get('size'), /^\d+x\d+$/);
+  assert.equal(calls[0].init.headers['Content-Type'], undefined);
+});
+
+test('openai 429 -> quota with retryAfter', async () => {
+  mock(() => json({ error: { message: 'slow' } }, 429, { 'retry-after': '7' }));
+  await assert.rejects(openai.generateText('p', { settings }), (e) => e.kind === 'quota' && e.retryAfter === 7 && e.provider === 'openai');
+});
+
+test('openai missing image -> blocked; text json mode', async () => {
+  mock(() => json({ data: [] }));
+  await assert.rejects(openai.generateImage('p', { settings, refs: [], rect }), (e) => e.kind === 'blocked');
+  mock(() => json({ choices: [{ message: { content: 'ok' } }] }));
+  assert.equal(await openai.generateText('p', { settings, json: true }), 'ok');
+  const body = JSON.parse(calls[0].init.body);
+  assert.deepEqual(body.response_format, { type: 'json_object' });
+  assert.equal(body.model, 'ot');
+});
+
+test('pollinations image URL has seed and nologo, no auth without token', async () => {
+  mock(() => new Response(new Blob(['IMG'], { type: 'image/jpeg' }), { status: 200, headers: { 'content-type': 'image/jpeg' } }));
+  const b = await pollinations.generateImage('a cat & dog', { settings, refs: [new Blob(['x'])], rect, seed: 42 });
+  assert.equal(await b.text(), 'IMG');
+  const u = calls[0].url;
+  assert.match(u, /^https:\/\/image\.pollinations\.ai\/prompt\/a%20cat%20%26%20dog\?/);
+  assert.match(u, /seed=42/);
+  assert.match(u, /nologo=true/);
+  assert.match(u, /model=pi/);
+  assert.match(u, /width=1024/);
+  assert.equal(calls[0].init.headers?.Authorization, undefined);
+});
+
+test('pollinations token goes in header; text endpoint', async () => {
+  mock(() => json({ choices: [{ message: { content: 'hello' } }] }));
+  const s = { ...settings, keys: { ...settings.keys, pollinations: 'TOK' } };
+  assert.equal(await pollinations.generateText('p', { settings: s, json: true }), 'hello');
+  assert.equal(calls[0].url, 'https://text.pollinations.ai/openai');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer TOK');
+  assert.deepEqual(JSON.parse(calls[0].init.body).response_format, { type: 'json_object' });
+});
+
+test('network TypeError -> network; timeout -> timeout; caller abort rethrown', async () => {
+  mock(() => { throw new TypeError('fetch failed'); });
+  await assert.rejects(openai.generateText('p', { settings }), (e) => e instanceof ProviderError && e.kind === 'network');
+
+  mock(() => { throw new DOMException('t', 'TimeoutError'); });
+  await assert.rejects(openai.generateText('p', { settings }), (e) => e.kind === 'timeout');
+
+  const ac = new AbortController();
+  ac.abort();
+  mock(() => { throw new DOMException('aborted', 'AbortError'); });
+  await assert.rejects(openai.generateText('p', { settings, signal: ac.signal }), (e) => e.name === 'AbortError' && !(e instanceof ProviderError));
+});
+
+test('api key never appears in error messages', async () => {
+  mock(() => new Response('bad key GKEY-123 supplied', { status: 401 }));
+  await assert.rejects(gemini.generateText('p', { settings }), (e) => e.kind === 'auth' && !e.message.includes('GKEY-123'));
+});
