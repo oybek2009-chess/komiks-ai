@@ -27,8 +27,8 @@ const rect = { w: 400, h: 300 };
 beforeEach(() => { calls = []; });
 afterEach(() => { globalThis.fetch = realFetch; });
 
-test('registry has all three providers', () => {
-  assert.deepEqual(Object.keys(PROVIDERS).sort(), ['gemini', 'openai', 'pollinations']);
+test('registry has all four providers', () => {
+  assert.deepEqual(Object.keys(PROVIDERS).sort(), ['gemini', 'openai', 'pollinations', 'server']);
   assert.equal(gemini.paid, true);
   assert.equal(openai.paid, true);
   assert.equal(pollinations.paid, false);

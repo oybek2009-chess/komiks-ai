@@ -1,5 +1,9 @@
+// Set to the deployed worker URL, e.g. https://komiks-ai-proxy.<subdomain>.workers.dev
+export const DEFAULT_PROXY_URL = '';
+
 export const DEFAULTS = {
-  order: ['gemini', 'openai', 'pollinations'],
+  proxyUrl: DEFAULT_PROXY_URL,
+  order: ['server', 'gemini', 'openai', 'pollinations'],
   models: {
     gemini: { text: 'gemini-2.5-flash', image: 'gemini-2.5-flash-image' },
     openai: { text: 'gpt-4.1-mini', image: 'gpt-image-1' },

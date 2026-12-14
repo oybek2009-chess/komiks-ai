@@ -1,0 +1,123 @@
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import server from '../js/ai/providers/server.js';
+import { ProviderError } from '../js/ai/errors.js';
+
+const realFetch = globalThis.fetch;
+let calls;
+function mock(handler) {
+  calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    return handler(String(url), init);
+  };
+}
+const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json' } });
+const B64 = Buffer.from('PNGDATA').toString('base64');
+const settings = {
+  proxyUrl: 'https://proxy.example/',
+  keys: { gemini: 'GKEY-123' },
+  models: { gemini: { text: 'gt', image: 'gi' }, pollinations: { text: 'pt', image: 'pi' } },
+};
+const rect = { w: 400, h: 300 };
+const geminiText = { candidates: [{ content: { parts: [{ text: 'hello' }] } }] };
+const geminiImage = { candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: B64 } }] } }] };
+
+beforeEach(() => { calls = []; });
+afterEach(() => { globalThis.fetch = realFetch; });
+
+test('isConfigured follows proxyUrl; provider is free', () => {
+  assert.equal(server.isConfigured({ proxyUrl: '' }), false);
+  assert.equal(server.isConfigured({ proxyUrl: '  ' }), false);
+  assert.equal(server.isConfigured({ proxyUrl: 'https://p.example' }), true);
+  assert.equal(server.paid, false);
+  assert.equal(server.id, 'server');
+});
+
+test('text: gemini route succeeds', async () => {
+  mock(() => json(geminiText));
+  assert.equal(await server.generateText('hi', { settings, json: true }), 'hello');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://proxy.example/gemini/generate');
+  const sent = JSON.parse(calls[0].init.body);
+  assert.equal(sent.model, 'gt');
+  assert.equal(sent.body.contents[0].parts[0].text, 'hi');
+  assert.equal(sent.body.generationConfig.responseMimeType, 'application/json');
+});
+
+test('text: gemini 429 falls back to the pollinations route', async () => {
+  mock((url) => (url.endsWith('/gemini/generate') ? json({ error: 'x' }, 429) : json({ choices: [{ message: { content: 'poll' } }] })));
+  assert.equal(await server.generateText('hi', { settings }), 'poll');
+  assert.deepEqual(calls.map((c) => c.url), ['https://proxy.example/gemini/generate', 'https://proxy.example/pollinations/text']);
+  const sent = JSON.parse(calls[1].init.body);
+  assert.equal(sent.model, 'pt');
+  assert.deepEqual(sent.messages, [{ role: 'user', content: 'hi' }]);
+});
+
+test('text: 503 no_key falls back to pollinations', async () => {
+  mock((url) => (url.endsWith('/gemini/generate') ? json({ error: 'no_key' }, 503) : json({ choices: [{ message: { content: 'poll' } }] })));
+  assert.equal(await server.generateText('hi', { settings }), 'poll');
+  assert.equal(calls.length, 2);
+});
+
+test('text: both routes failing throws the last error', async () => {
+  mock((url) => (url.endsWith('/gemini/generate') ? json({ error: 'no_key' }, 503) : json({ error: 'upstream' }, 502)));
+  await assert.rejects(server.generateText('hi', { settings }), (e) => e instanceof ProviderError && /502/.test(e.message));
+  assert.equal(calls.length, 2);
+});
+
+test('text: blocked content does not fall back', async () => {
+  mock(() => json({ error: 'SAFETY blocked' }, 400));
+  await assert.rejects(server.generateText('hi', { settings }), (e) => e.kind === 'blocked');
+  assert.equal(calls.length, 1);
+});
+
+test('image: gemini route succeeds with refs and aspectRatio', async () => {
+  mock(() => json(geminiImage));
+  const ref = new Blob(['ref'], { type: 'image/png' });
+  const blob = await server.generateImage('draw', { settings, refs: [ref], rect });
+  assert.equal(blob.type, 'image/png');
+  const sent = JSON.parse(calls[0].init.body);
+  assert.equal(sent.model, 'gi');
+  assert.equal(sent.body.contents[0].parts.length, 2);
+  assert.ok(sent.body.contents[0].parts[0].inlineData.data);
+  assert.ok(sent.body.generationConfig.imageConfig.aspectRatio);
+});
+
+test('image: gemini 429 falls back to pollinations image route with size and seed', async () => {
+  mock((url) => (url.endsWith('/gemini/generate')
+    ? json({ error: 'x' }, 429)
+    : new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/jpeg' } })));
+  const blob = await server.generateImage('draw', { settings, rect, seed: 42 });
+  assert.equal(blob.size, 3);
+  assert.equal(calls[1].url, 'https://proxy.example/pollinations/image');
+  const sent = JSON.parse(calls[1].init.body);
+  assert.equal(sent.prompt, 'draw');
+  assert.equal(sent.seed, 42);
+  assert.equal(sent.model, 'pi');
+  assert.ok(sent.width > 0 && sent.height > 0);
+});
+
+test('image: both routes failing throws', async () => {
+  mock(() => json({ error: 'x' }, 502));
+  await assert.rejects(server.generateImage('draw', { settings, rect }), ProviderError);
+  assert.equal(calls.length, 2);
+});
+
+test('the app never sends an API key to the proxy', async () => {
+  mock((url) => (url.endsWith('/gemini/generate') ? json({ error: 'x' }, 429) : json({ choices: [{ message: { content: 'p' } }] })));
+  await server.generateText('hi', { settings });
+  for (const c of calls) {
+    assert.ok(!JSON.stringify(c).includes('GKEY-123'));
+    assert.deepEqual(Object.keys(c.init.headers).map((h) => h.toLowerCase()), ['content-type']);
+  }
+});
+
+test('caller abort is rethrown without fallback', async () => {
+  const ac = new AbortController();
+  mock((url, init) => new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(new DOMException('x', 'AbortError')))));
+  const p = server.generateText('hi', { settings, signal: ac.signal });
+  ac.abort();
+  await assert.rejects(p, (e) => e.name === 'AbortError');
+  assert.equal(calls.length, 1);
+});

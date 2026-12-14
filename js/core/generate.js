@@ -3,10 +3,11 @@ import { PROVIDERS } from '../ai/providers/index.js';
 import { buildScriptPrompt, buildSplitPrompt, parsePanels, buildImagePrompt, buildCharacterSheetPrompt } from '../ai/prompts.js';
 import { panelRects } from './layout.js';
 import { uid } from './project.js';
+import { DEFAULTS } from './defaults.js';
 
 const NEED_INPUT = "Ssenariy yoki g'oya kiriting";
 const SHEET_RECT = { x: 0, y: 0, w: 1024, h: 1024 };
-const FALLBACK_ORDER = ['gemini', 'openai', 'pollinations'];
+const FALLBACK_ORDER = DEFAULTS.order;
 
 const isAbort = (e) => e?.name === 'AbortError';
 

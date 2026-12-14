@@ -1,14 +1,17 @@
 import { DEFAULTS } from '../core/defaults.js';
 
 export const SETTINGS_KEY = 'komiks-ai:settings';
-const PROVIDERS = ['gemini', 'openai', 'pollinations'];
+const PROVIDERS = ['gemini', 'openai', 'pollinations']; // providers with keys/models
+const ORDERABLE = ['server', ...PROVIDERS];
 
-// Pollinations is always forced last; unknown/duplicate entries dropped.
+// 'server' is added at the front when missing; Pollinations is always forced last;
+// unknown/duplicate entries dropped.
 export function normalizeOrder(order) {
-  const base = Array.isArray(order) ? order : DEFAULTS.order;
+  const given = Array.isArray(order) ? order : DEFAULTS.order;
+  const base = given.includes('server') ? given : ['server', ...given];
   const out = [];
   for (const p of [...base, ...DEFAULTS.order]) {
-    if (PROVIDERS.includes(p) && p !== 'pollinations' && !out.includes(p)) out.push(p);
+    if (ORDERABLE.includes(p) && p !== 'pollinations' && !out.includes(p)) out.push(p);
   }
   out.push('pollinations');
   return out;
@@ -30,6 +33,7 @@ export function mergeSettings(raw) {
   }
   return {
     keys,
+    proxyUrl: typeof r.proxyUrl === 'string' ? r.proxyUrl.trim() : DEFAULTS.proxyUrl,
     order: normalizeOrder(r.order),
     models,
     language: typeof r.language === 'string' && r.language ? r.language : DEFAULTS.language,

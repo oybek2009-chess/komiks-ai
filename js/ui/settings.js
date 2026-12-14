@@ -1,7 +1,7 @@
 import { loadSettings, saveSettings, normalizeOrder } from '../store/settings.js';
 import { toast } from './dialogs.js';
 
-const LABELS = { gemini: 'Gemini', openai: 'OpenAI', pollinations: 'Pollinations' };
+const LABELS = { server: 'Komiks server', gemini: 'Gemini', openai: 'OpenAI', pollinations: 'Pollinations' };
 
 function el(tag, props = {}, ...children) {
   const e = document.createElement(tag);
@@ -30,6 +30,13 @@ export function render(container) {
     form.append(el('label', { className: 'field' }, el('span', { textContent: label }), el('div', { className: 'row' }, input, toggle)));
   }
   form.append(el('p', { className: 'muted', textContent: 'Kalitlar faqat shu brauzerda saqlanadi.' }));
+
+  // --- proxy
+  const proxyInput = el('input', { type: 'url', value: s.proxyUrl, placeholder: 'https://...workers.dev', autocomplete: 'off', spellcheck: false });
+  form.append(
+    el('h2', { textContent: 'Server' }),
+    el('label', { className: 'field' }, el('span', { textContent: 'Server manzili (proxy)' }), proxyInput),
+    el('p', { className: 'muted', textContent: "Bo'sh qoldirilsa server ishlatilmaydi" }));
 
   // --- order
   let order = normalizeOrder(s.order);
@@ -77,6 +84,7 @@ export function render(container) {
   save.onclick = () => {
     const next = {
       keys: Object.fromEntries(Object.entries(keyInputs).map(([p, i]) => [p, i.value.trim()])),
+      proxyUrl: proxyInput.value.trim(),
       order,
       models: Object.fromEntries(Object.entries(modelInputs).map(([p, m]) => [p, Object.fromEntries(Object.entries(m).map(([k, i]) => [k, i.value]))])),
       language: lang.value,

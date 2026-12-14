@@ -30,8 +30,9 @@ test('mergeSettings: blank model name falls back to default', () => {
 });
 
 test('normalizeOrder: pollinations forced last, dupes/unknown dropped, missing added', () => {
-  assert.deepEqual(normalizeOrder(['pollinations', 'openai', 'gemini']), ['openai', 'gemini', 'pollinations']);
-  assert.deepEqual(normalizeOrder(['openai', 'openai', 'bogus']), ['openai', 'gemini', 'pollinations']);
+  assert.deepEqual(normalizeOrder(['pollinations', 'openai', 'gemini']), ['server', 'openai', 'gemini', 'pollinations']);
+  assert.deepEqual(normalizeOrder(['gemini', 'server', 'openai']), ['gemini', 'server', 'openai', 'pollinations']);
+  assert.deepEqual(normalizeOrder(['openai', 'openai', 'bogus']), ['server', 'openai', 'gemini', 'pollinations']);
   assert.deepEqual(normalizeOrder('nope'), DEFAULTS.order);
 });
 
@@ -50,4 +51,11 @@ test('orphanedImageIds keeps images shared with other projects', () => {
   const other = proj(['b'], []);
   assert.deepEqual(orphanedImageIds(p, [other]).sort(), ['a', 'c']);
   assert.deepEqual(orphanedImageIds(p, []).sort(), ['a', 'b', 'c']);
+});
+
+test('mergeSettings: proxyUrl defaults, is trimmed, and an empty string stays empty', () => {
+  assert.equal(mergeSettings({}).proxyUrl, DEFAULTS.proxyUrl);
+  assert.equal(mergeSettings({ proxyUrl: '  https://p.example  ' }).proxyUrl, 'https://p.example');
+  assert.equal(mergeSettings({ proxyUrl: '' }).proxyUrl, '');
+  assert.equal(mergeSettings({ proxyUrl: 5 }).proxyUrl, DEFAULTS.proxyUrl);
 });
