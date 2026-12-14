@@ -117,14 +117,25 @@ test('all providers failing at panel 2 -> panel 1 done, rest error, failed === n
   assert.equal(e.saved.at(-1).pages[0].panels[3].status, 'error');
 });
 
+// Run a first full pass, then return panel/page ids and image ids for comparisons.
+async function firstPass(e) {
+  await generateComic(e.project, e.opts);
+  return { pageIds: e.project.pages.map((p) => p.id), panelIds: allPanels(e.project).map((p) => p.id), imageIds: allPanels(e.project).map((p) => p.imageId) };
+}
+const textProviders = () => [fake('gemini', { paid: true }), fake('pollinations')];
+
 test("mode 'missing' calls image gen only for error panels", async () => {
   const e = env();
-  await generateComic(e.project, e.opts);
-  const ps = allPanels(e.project);
-  ps[2].status = 'error';
-  const gem = fake('gemini', { paid: true });
-  await generateComic(e.project, { ...e.opts, mode: 'missing', providers: [gem, fake('pollinations')] });
+  const before = await firstPass(e);
+  allPanels(e.project)[2].status = 'error';
+  const [gem, pol] = textProviders();
+  await generateComic(e.project, { ...e.opts, mode: 'missing', providers: [gem, pol] });
   assert.equal(gem.calls.length, 1);
+  assert.equal(gem.textCalls.length + pol.textCalls.length, 0);
+  assert.deepEqual(e.project.pages.map((p) => p.id), before.pageIds);
+  const ps = allPanels(e.project);
+  assert.deepEqual(ps.map((p) => p.id), before.panelIds);
+  ps.forEach((p, i) => (i === 2 ? assert.notEqual(p.imageId, before.imageIds[i]) : assert.equal(p.imageId, before.imageIds[i])));
 });
 
 test('empty script and idea rejects', async () => {
@@ -156,30 +167,41 @@ test('character sheet created for characters without ref; failure is non-fatal',
     { id: 'c1', name: 'Ali', description: 'boy', seed: 5, refImageId: null },
     { id: 'c2', name: 'Vali', description: 'girl', seed: 6, refImageId: null },
   ];
-  let n = 0;
-  const gem = fake('gemini', { paid: true, imageFn: () => { if (++n === 2) throw err('gemini', 'blocked'); return new Blob(['g']); } });
-  const { project } = await generateComic(e.project, { ...e.opts, providers: [gem, fake('pollinations')] });
+  // Sheet 1 succeeds on gemini; sheet 2 fails on gemini and then on pollinations.
+  const gem = fake('gemini', { paid: true, imageFn: (id, i) => { if (i === 2) throw err(id, 'blocked'); return new Blob(['g']); } });
+  const pol = fake('pollinations', { imageFn: (id, i) => { if (i === 1) throw err(id, 'blocked'); return new Blob(['p']); } });
+  const { project, failed } = await generateComic(e.project, { ...e.opts, providers: [gem, pol] });
   assert.ok(project.characters[0].refImageId);
+  assert.ok(!project.characters[1].refImageId);
+  assert.equal(failed, 0);
   assert.equal(allPanels(project).length, 5);
   assert.deepEqual(gem.calls[0].opts.rect, { x: 0, y: 0, w: 1024, h: 1024 });
   assert.equal(gem.calls[0].opts.seed, 5);
 });
 
-test('allOneProvider uses only first configured provider in order', async () => {
+test('allOneProvider uses only first configured provider, redraws images only', async () => {
+  const e = env();
+  const before = await firstPass(e);
+  e.project.script = ''; e.project.idea = '';
   const gem = fake('gemini', { paid: true, configured: false });
   const oa = fake('openai', { paid: true });
   const pol = fake('pollinations');
-  const e = env({ providers: [gem, oa, pol], opts: { mode: 'allOneProvider' } });
-  const { project } = await generateComic(e.project, e.opts);
+  const { project, failed } = await generateComic(e.project, { ...e.opts, mode: 'allOneProvider', providers: [gem, oa, pol] });
+  assert.equal(failed, 0);
+  assert.deepEqual(allPanels(project).map((p) => p.id), before.panelIds);
+  assert.deepEqual(project.pages.map((p) => p.id), before.pageIds);
+  assert.equal(gem.textCalls.length + oa.textCalls.length + pol.textCalls.length, 0);
   assert.ok(allPanels(project).every((p) => p.provider === 'openai'));
+  assert.equal(oa.calls.length, 5);
   assert.equal(pol.calls.length, 0);
 });
 
 test('allOneProvider: provider failure does not fall back', async () => {
+  const e = env();
+  await firstPass(e);
   const oa = fake('openai', { paid: true, imageFn: () => { throw err('openai', 'auth'); } });
   const pol = fake('pollinations');
-  const e = env({ providers: [oa, pol], opts: { mode: 'allOneProvider', settings: { order: ['openai', 'pollinations'] } } });
-  const { failed } = await generateComic(e.project, e.opts);
+  const { failed } = await generateComic(e.project, { ...e.opts, mode: 'allOneProvider', providers: [oa, pol], settings: { order: ['openai', 'pollinations'] } });
   assert.equal(failed, 5);
   assert.equal(pol.calls.length, 0);
 });
@@ -196,11 +218,23 @@ test("mode 'images' skips split and regenerates all", async () => {
 
 test('panelIds regenerates only listed panels', async () => {
   const e = env();
-  await generateComic(e.project, e.opts);
-  const target = allPanels(e.project)[1].id;
-  const gem = fake('gemini', { paid: true });
-  await generateComic(e.project, { ...e.opts, panelIds: [target], providers: [gem, fake('pollinations')] });
+  const before = await firstPass(e);
+  const [gem, pol] = textProviders();
+  await generateComic(e.project, { ...e.opts, panelIds: [before.panelIds[1]], providers: [gem, pol] });
   assert.equal(gem.calls.length, 1);
+  assert.equal(gem.textCalls.length + pol.textCalls.length, 0);
+  assert.deepEqual(e.project.pages.map((p) => p.id), before.pageIds);
+  const ps = allPanels(e.project);
+  assert.deepEqual(ps.map((p) => p.id), before.panelIds);
+  ps.forEach((p, i) => (i === 1 ? assert.notEqual(p.imageId, before.imageIds[i]) : assert.equal(p.imageId, before.imageIds[i])));
+});
+
+test('unreadable ref image is skipped, run continues', async () => {
+  const e = env();
+  e.opts.loadImage = async () => { throw new Error('gone'); };
+  const { failed } = await generateComic(e.project, e.opts);
+  assert.equal(failed, 0);
+  assert.equal(e.providers[0].calls[0].opts.refs.length, 0);
 });
 
 test('abort saves project and rethrows AbortError', async () => {

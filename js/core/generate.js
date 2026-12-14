@@ -26,8 +26,9 @@ export async function generateComic(project, opts = {}) {
   const order = settings.order ?? FALLBACK_ORDER;
 
   const targetedOnly = Array.isArray(panelIds);
-  const doScript = !targetedOnly && mode !== 'missing' && mode !== 'images' && !project.script?.trim() && !!project.idea?.trim();
-  const doSplit = !targetedOnly && mode !== 'missing' && mode !== 'images';
+  const imagesOnly = targetedOnly || mode === 'missing' || mode === 'images' || mode === 'allOneProvider';
+  const doScript = !imagesOnly && !project.script?.trim() && !!project.idea?.trim();
+  const doSplit = !imagesOnly;
   if (doSplit && !project.script?.trim() && !project.idea?.trim()) throw new Error(NEED_INPUT);
 
   let chainProviders = list;
@@ -90,8 +91,10 @@ export async function generateComic(project, opts = {}) {
         const refs = [];
         for (const c of chars) {
           if (!c.refImageId) continue;
-          const blob = await loadImage(c.refImageId);
-          if (blob) refs.push(blob);
+          try {
+            const blob = await loadImage(c.refImageId);
+            if (blob) refs.push(blob);
+          } catch { /* skip unreadable ref */ }
         }
         const seed = chars.find((c) => c.seed != null)?.seed ?? seedFromId(panel.id);
         const prompt = buildImagePrompt(panel, project);
@@ -144,7 +147,7 @@ export async function generateComic(project, opts = {}) {
     return await work();
   } catch (e) {
     if (isAbort(e) || signal?.aborted) {
-      await saveProject(project);
+      try { await saveProject(project); } catch { /* never mask the abort */ }
       throw isAbort(e) ? e : new DOMException('Aborted', 'AbortError');
     }
     throw e;
