@@ -1,5 +1,6 @@
 import { listProjects, getProject, saveProject, deleteProject, saveImage } from '../store/db.js';
 import { createProject, parseProjectFile, uid, BAD_FILE_MESSAGE } from '../core/project.js';
+import { downloadProjectJSON, withBusy } from '../export/export.js';
 import { confirmDialog, toast } from './dialogs.js';
 
 function el(tag, props = {}, ...children) {
@@ -40,9 +41,16 @@ export async function render(container, ctx) {
         el('h3', { textContent: p.name }),
         el('p', { className: 'muted', textContent: `${p.pageCount} sahifa · ${p.panelCount} panel · ${new Date(p.updatedAt).toLocaleString('uz')}` }));
       const row = el('div', { className: 'row' });
+      const exp = el('button', { textContent: 'Eksport .json' });
+      exp.onclick = () => withBusy(exp, toast, async () => {
+        const full = await getProject(p.id);
+        if (!full) throw new Error('Loyiha topilmadi');
+        await downloadProjectJSON(full);
+      });
       row.append(
         el('button', { className: 'primary', textContent: 'Ochish', onclick: () => ctx.navigate('script', p.id) }),
         el('button', { textContent: 'Nusxa', onclick: () => duplicate(p.id) }),
+        exp,
         el('button', { className: 'danger', textContent: "O'chirish", onclick: () => remove(p) }));
       card.append(row);
       grid.append(card);

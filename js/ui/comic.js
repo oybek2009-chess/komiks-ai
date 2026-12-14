@@ -6,6 +6,7 @@ import { getImage, saveImage, saveProject, imageURL } from '../store/db.js';
 import { loadSettings } from '../store/settings.js';
 import { confirmPaidFor } from './aiRun.js';
 import { confirmDialog, toast } from './dialogs.js';
+import { downloadPagePNG, downloadPDF, withBusy } from '../export/export.js';
 import { mountBubble, openPanelEditor } from './bubbleEditor.js';
 import { el, projectScreen } from './common.js';
 
@@ -35,7 +36,9 @@ export async function render(container, ctx) {
     const stop = el('button', { textContent: 'Bekor qilish', onclick: () => abort?.abort() });
     const progress = el('div', { className: 'row progress', hidden: true }, bar, stage, stop);
     const big = el('button', { className: 'primary big', textContent: 'GENERATSIYA', onclick: () => run('all') });
-    root.append(el('div', { className: 'row' }, big), progress, status, actions, pagesBox);
+    const pdf = el('button', { textContent: 'PDF yuklab olish' });
+    pdf.onclick = () => withBusy(pdf, toast, () => downloadPDF(project));
+    root.append(el('div', { className: 'row' }, big, pdf), progress, status, actions, pagesBox);
 
     function panelEl(page, panel, rect, index) {
       const p = el('div', { className: 'panel' });
@@ -67,8 +70,10 @@ export async function render(container, ctx) {
         sel.append(el('option', { value: t, textContent: `${t} kadr`, selected: t === page.template }));
       }
       sel.onchange = () => { page.template = Number(sel.value); draw(); save(); };
+      const png = el('button', { textContent: 'PNG yuklab olish', disabled: locked() });
+      png.onclick = () => withBusy(png, toast, () => downloadPagePNG(project, n - 1));
       return el('div', { className: 'page-wrap' },
-        el('div', { className: 'row' }, el('strong', { textContent: `${n}-sahifa` }), sel), sheet);
+        el('div', { className: 'row' }, el('strong', { textContent: `${n}-sahifa` }), sel, png), sheet);
     }
 
     function draw() {
@@ -79,6 +84,7 @@ export async function render(container, ctx) {
       actions.replaceChildren(...runActions(project).map((a) =>
         el('button', { textContent: a.label, disabled: locked(), onclick: () => run(a.mode) })));
       big.disabled = locked();
+      pdf.disabled = locked() || !pages.length;
     }
 
     function onProgress(p) {
