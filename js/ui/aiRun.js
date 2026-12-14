@@ -3,14 +3,18 @@ import { PROVIDERS } from '../ai/providers/index.js';
 import { confirmDialog, toast } from './dialogs.js';
 import { loadSettings } from '../store/settings.js';
 
+export function confirmPaidFor(settings) {
+  return (p) => (settings.askBeforePaid
+    ? confirmDialog(`${p.name} pullik xizmat. Davom etilsinmi?`, 'Bu xizmat so\'rov uchun haq olishi mumkin.', 'Davom etish', { danger: false })
+    : Promise.resolve(true));
+}
+
 export function makeChain(settings, { onSwitch } = {}) {
   return createChain({
     providers: Object.values(PROVIDERS),
     order: settings.order,
     settings,
-    confirmPaid: (p) => (settings.askBeforePaid
-      ? confirmDialog(`${p.name} pullik xizmat. Davom etilsinmi?`, 'Bu xizmat so\'rov uchun haq olishi mumkin.', 'Davom etish', { danger: false })
-      : Promise.resolve(true)),
+    confirmPaid: confirmPaidFor(settings),
     ...(onSwitch ? { onSwitch } : {}),
   });
 }
