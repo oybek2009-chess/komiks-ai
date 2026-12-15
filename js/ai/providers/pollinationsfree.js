@@ -4,12 +4,15 @@
 // The small "pollinations.ai" mark the anonymous images carry is left as it is.
 import { imageSizeFor } from '../../core/layout.js';
 import { ProviderError } from '../errors.js';
-import { request, blocked, readJson, readImage } from './http.js';
+import { request, blocked, readBody, readImage } from './http.js';
 import { createSpacer, abortableSleep } from './spacing.js';
 
 const ID = 'pollinationsFree';
 const IMAGE_URL = 'https://image.pollinations.ai/prompt/';
-const TEXT_URL = 'https://text.pollinations.ai/openai';
+// Anonymous text: GET /<prompt> answers plain text (the POST /openai route rejects anonymous calls
+// with a retired model alias as of 2026-12-15).
+const TEXT_URL = 'https://text.pollinations.ai/';
+const MAX_TEXT_URL = 7500;
 export const IMAGE_GAP_MS = 16000;
 export const TEXT_GAP_MS = 46000;
 const MAX_WAIT_S = 120; // a longer reported wait is quota at once
@@ -23,7 +26,7 @@ const r16 = (v) => Math.max(256, Math.min(LONG, Math.floor(v / 16) * 16));
 export function freeLimitSeconds(text) {
   const s = String(text ?? '');
   if (!/free limit reached/i.test(s)) return null;
-  const m = s.match(/wait\s+(\d+(?:\.\d+)?)\s*s/i);
+  const m = s.match(/(?:wait|retry after)\s+(\d+(?:\.\d+)?)\s*s/i);
   return m ? Math.ceil(Number(m[1])) : TEXT_GAP_MS / 1000;
 }
 
@@ -69,14 +72,16 @@ export function createPollinationsFree({ storage = globalThis.localStorage, now 
     isConfigured: () => true,
 
     async generateText(prompt, { json = false, signal } = {}) {
-      const body = { model: 'openai', messages: [{ role: 'user', content: json ? `${prompt}\n\nRespond with valid JSON only.` : String(prompt) }] };
+      const content = json ? `${prompt}\n\nRespond with valid JSON only.` : String(prompt);
+      const url = TEXT_URL + encodeURIComponent(content) + (json ? '?json=true' : '');
+      // too long for a URL: says nothing about the provider, so the chain just moves on
+      if (url.length > MAX_TEXT_URL) throw new ProviderError(`${ID}: prompt too long for the free route`, { provider: ID, kind: 'toolarge' });
       return spaced(textSlots, signal, async () => {
-        const res = await request(ID, TEXT_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, { signal });
-        const data = await readJson(res, ID);
-        const text = data?.choices?.[0]?.message?.content;
+        const res = await request(ID, url, { method: 'GET' }, { signal });
+        const text = await readBody(res, (r) => r.text());
         if (typeof text !== 'string' || !text.trim()) throw blocked(ID, 'no text in response');
         return text;
-      }, (err) => (err.kind === 'quota' ? err.retryAfter ?? TEXT_GAP_MS / 1000 : err.kind === 'badrequest' ? freeLimitSeconds(err.message) : null));
+      }, (err) => (err.kind === 'quota' ? freeLimitSeconds(err.message) ?? err.retryAfter ?? TEXT_GAP_MS / 1000 : err.kind === 'badrequest' ? freeLimitSeconds(err.message) : null));
     },
 
     // refs are ignored: no reference-image input here.

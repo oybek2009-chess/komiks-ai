@@ -11,7 +11,7 @@ function mock(handler) {
   globalThis.fetch = async (url, init = {}) => { calls.push({ url: String(url), init }); return handler(String(url), init, calls.length); };
 }
 const jpeg = () => new Response(new Uint8Array([0xff, 0xd8, 0xff, 1]), { status: 200, headers: { 'content-type': 'image/jpeg' } });
-const chat = (text) => new Response(JSON.stringify({ choices: [{ message: { content: text } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+const chat = (text) => new Response(text, { status: 200, headers: { 'content-type': 'text/plain' } });
 function memStorage() {
   const m = new Map();
   return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), map: m };
@@ -120,16 +120,13 @@ test('text: "Free limit reached" seconds are parsed', () => {
   assert.equal(freeLimitSeconds('Bad request: messages'), null);
 });
 
-test('text: POST /openai with model openai and messages; json adds the JSON instruction; spaced 46 s', async () => {
+test('text: GET /<prompt> answers plain text; json adds the JSON instruction and ?json=true; spaced 46 s', async () => {
   const c = clock();
   const { p } = make(c);
   mock(() => chat('{"a":1}'));
   assert.equal(await p.generateText('hi', { json: true }), '{"a":1}');
-  assert.equal(calls[0].url, 'https://text.pollinations.ai/openai');
-  assert.equal(calls[0].init.method, 'POST');
-  const body = JSON.parse(calls[0].init.body);
-  assert.equal(body.model, 'openai');
-  assert.deepEqual(body.messages, [{ role: 'user', content: 'hi\n\nRespond with valid JSON only.' }]);
+  assert.equal(calls[0].url, 'https://text.pollinations.ai/' + encodeURIComponent('hi\n\nRespond with valid JSON only.') + '?json=true');
+  assert.equal(calls[0].init.method, 'GET');
   c.t += 1000;
   await p.generateText('again');
   assert.deepEqual(c.sleeps, [45000]);
@@ -158,4 +155,17 @@ test('abort while waiting for the slot rejects with AbortError and sends nothing
   ac.abort();
   await assert.rejects(p.generateImage('b', { rect, signal: ac.signal }), (e) => e.name === 'AbortError');
   assert.equal(calls.length, 1);
+});
+
+test('free limit: "Retry after 22s" (402 FREE_LIMIT) is read as 22 seconds', async () => {
+  const { freeLimitSeconds } = await import('../js/ai/providers/pollinationsfree.js');
+  assert.equal(freeLimitSeconds('Free limit reached: 1 reply every 45 seconds per network. Retry after 22s, or get unlimited'), 22);
+});
+
+test('text: a prompt too long for a URL is toolarge without any request', async () => {
+  const c = clock();
+  const { p } = make(c);
+  mock(() => chat('x'));
+  await assert.rejects(p.generateText('x'.repeat(8000)), (e) => e.kind === 'toolarge');
+  assert.equal(calls.length, 0);
 });
