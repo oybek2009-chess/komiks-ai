@@ -1,5 +1,6 @@
 import { uid } from '../core/project.js';
 import { placeSfx } from '../core/comicmath.js';
+import { stylePrompt } from '../core/defaults.js';
 
 const PARSE_ERROR = "AI javobini tushunib bo'lmadi";
 // FLUX has no negative prompt and tends to draw whatever words a prompt names, so image prompts
@@ -267,7 +268,7 @@ const lookOf = (c) => sanitizeScene(characterLook(c)).replace(/[.\s]+$/, '');
 export function buildImagePrompt(panel, project) {
   const chars = (panel.characterIds ?? [])
     .map((id) => (project.characters ?? []).find((x) => x.id === id)).filter(Boolean);
-  const parts = [WORDLESS, `Style: ${project.style}.`, ONE_PICTURE];
+  const parts = [WORDLESS, `Style: ${stylePrompt(project.style)}.`, ONE_PICTURE];
   if (chars.length) {
     const people = chars.length === 1 ? lookOf(chars[0]) : chars.map((c, i) => `(${i + 1}) ${lookOf(c)}`).join('; ');
     parts.push(`The image shows exactly ${peopleCount(chars.length)}: ${people}.`);
@@ -289,7 +290,7 @@ export function buildImagePrompt(panel, project) {
 
 // One person only: "sheet"/"turnaround" wording made FLUX draw several different people.
 export function buildCharacterSheetPrompt(character, style) {
-  return `${WORDLESS} Single character portrait of one person only, full body, front view, standing, centered, plain white background. Style: ${style}. `
+  return `${WORDLESS} Single character portrait of one person only, full body, front view, standing, centered, plain white background. Style: ${stylePrompt(style)}. `
     + `The person: ${lookOf(character)}. ${NO_WRITING}`;
 }
 

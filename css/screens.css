@@ -68,32 +68,37 @@
 .masonry > p.muted { padding: 8px; }
 
 /* ---------- style ---------- */
-.style-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+.style-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin-bottom: 24px; }
 @media (max-width: 719px) { .style-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
 .style-card {
-  display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 8px 12px; text-align: left;
-  min-width: 0; white-space: normal; overflow-wrap: anywhere;
-  background: var(--surface); border: 1px solid var(--line); color: var(--text); text-transform: none; letter-spacing: 0;
+  display: flex; flex-direction: column; min-width: 0; background: var(--surface); border: 1px solid var(--line);
   transition: border-color var(--ease), box-shadow var(--ease), transform var(--ease);
 }
-.style-card:hover:not(:disabled) { border-color: var(--muted); transform: translateY(-2px); background: var(--surface); }
-.style-card[aria-pressed="true"], .style-card[aria-pressed="true"]:hover:not(:disabled) {
-  border-color: var(--accent); background: var(--surface); color: var(--text);
-  box-shadow: 0 0 0 1px var(--accent), 0 0 18px rgba(212, 255, 30, .28);
+.style-card:hover { border-color: var(--accent); transform: translateY(-3px); }
+.style-card.on { border: 2px solid var(--accent); box-shadow: 0 0 24px rgba(212, 255, 30, .27); }
+.style-pick, .style-pick:hover:not(:disabled) {
+  display: flex; flex-direction: column; align-items: stretch; padding: 0; border: 0; background: transparent; color: var(--text);
+  text-align: left; text-transform: none; letter-spacing: 0; white-space: normal; overflow-wrap: anywhere; min-width: 0;
 }
-.style-art { position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--line); background: #000; }
-.style-preview { display: block; width: 100%; height: 100%; }
+.style-pick[aria-pressed="true"], .style-pick[aria-pressed="true"]:hover:not(:disabled) { background: transparent; color: var(--text); }
+.style-art { position: relative; display: block; aspect-ratio: 1 / 1; overflow: hidden; border-bottom: 1px solid var(--line); background: #101010; }
+.style-art > img, .style-preview { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 300ms ease; }
+.style-card:hover .style-art > img, .style-card:hover .style-preview { transform: scale(1.05); }
 .style-check {
-  position: absolute; top: 6px; right: 6px; display: none; place-items: center; width: 24px; height: 24px;
-  background: var(--accent); color: var(--on-accent); font: 800 .85rem/1 var(--mono);
+  position: absolute; top: 8px; right: 8px; display: none; place-items: center; width: 26px; height: 26px;
+  background: var(--accent); color: var(--on-accent); font: 900 .9rem/1 var(--mono);
 }
-.style-card[aria-pressed="true"] .style-check { display: grid; }
-.style-name { font: 800 .8rem/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
-.style-desc { font-size: .78rem; line-height: 1.35; color: var(--muted); }
-.style-card[aria-pressed="true"] .style-name { color: var(--accent); }
-.loc-help { max-width: 720px; margin: -4px 0 16px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--surface); }
+.style-card.on .style-check { display: grid; }
+.style-name { padding: 12px 12px 4px; font: 700 .85rem/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.style-num { color: var(--accent); }
+.style-desc { padding: 0 12px 10px; font-size: .8rem; line-height: 1.4; color: #aaa; }
+.style-prompt { padding: 0 12px 12px; }
+.style-prompt summary { cursor: pointer; font: .7rem/1.4 var(--mono); letter-spacing: .1em; color: var(--accent); }
+.style-prompt code { display: block; margin-top: 6px; font: .7rem/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.style-custom { border-style: dashed; }
+.loc-help { max-width: 1200px; margin: -4px 0 16px; padding: 18px 22px; border: 1px solid rgba(212, 255, 30, .33); background: #121408; }
 .loc-help-label { display: block; margin-bottom: 6px; font: 700 .72rem/1.2 var(--mono); letter-spacing: .08em; color: var(--accent); }
-.loc-help p { margin: 0; font-size: .9rem; color: var(--text); }
+.loc-help p { margin: 8px 0 12px; font-size: .9rem; line-height: 1.5; color: #ccc; }
 .loc-empty { padding: 8px; display: grid; gap: 10px; align-content: start; }
 .loc-empty p { margin: 0; }
 .loc-example { padding: 8px 12px; font-size: .78rem; border: 1px dashed var(--line); }

@@ -98,3 +98,14 @@ test('locations: the split prompt lists them and every tagged panel draws the sa
   const panels = parsePanels('{"panels":[{"description":"Ali runs","location":"Park"},{"description":"Ali sits","location":"PARK"}]}', project);
   for (const p of panels) assert.match(buildImagePrompt(p, project), /Location: Park - sunny city park\./);
 });
+
+test('a preset style puts its full preview prompt into image and character prompts; free text stays as typed', async () => {
+  const { STYLE_INFO, DEFAULTS } = await import('../js/core/defaults.js');
+  assert.deepEqual(Object.values(STYLE_INFO).map((i) => i.label), DEFAULTS.styles);
+  const panel = { description: 'Ali waves', characterIds: [], dialogue: [] };
+  const manga = buildImagePrompt(panel, { ...project, style: 'Manga' });
+  assert.match(manga, /Style: Japanese manga style, black and white ink, screentone shading dots/);
+  assert.match(buildCharacterSheetPrompt({ name: 'Ali', description: 'boy' }, 'Qora-oq noir'), /film noir graphic novel style/);
+  assert.match(buildImagePrompt(panel, { ...project, style: 'pastel crayon' }), /Style: pastel crayon\./);
+  for (const i of Object.values(STYLE_INFO)) assert.doesNotMatch(i.prompt, /young hero|rooftop/); // the preview scene is not part of it
+});
