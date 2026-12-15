@@ -9,6 +9,10 @@ import { toast } from './dialogs.js';
 import { attachIdeaAssist } from './ideaAssist.js';
 import { mountScriptField } from './scriptView.js';
 import { cleanScript } from '../core/scriptdoc.js';
+import { projectStory } from '../ai/storyprompt.js';
+import { TRANSLATE_LANGS } from '../core/translate.js';
+import { mountVariants } from './scriptVariants.js';
+import { micButton } from './voice.js';
 import { el, field, chipGroup, templateChips, projectScreen, requestAutoStart, projectChanged, subline } from './common.js';
 
 export function render(container, ctx) {
@@ -24,9 +28,13 @@ export function render(container, ctx) {
     const review = el('input', { type: 'checkbox', checked: !!project.reviewBeforeImages });
     const lang = el('select');
     lang.setAttribute('aria-label', 'Til');
-    for (const [v, t] of [['uz', "O'zbekcha"], ['en', 'English'], ['ru', 'Русский']]) lang.append(el('option', { value: v, textContent: t, selected: v === project.language }));
+    const langs = [['uz', "O'zbekcha"], ['en', 'English'], ['ru', 'Русский']];
+    const other = TRANSLATE_LANGS.find(([v]) => v === project.language && !langs.some(([w]) => w === v)); // a translated copy
+    if (other) langs.push(other);
+    for (const [v, t] of langs) lang.append(el('option', { value: v, textContent: t, selected: v === project.language }));
     const ai = el('button', { className: 'primary', textContent: 'AI bilan yozish' });
-    const assist = attachIdeaAssist(idea, { getLanguage: () => project.language });
+    const assist = attachIdeaAssist(idea, { getLanguage: () => project.language, getStory: () => projectStory(loadSettings().comic.story, project) });
+    const ideaMic = micButton(() => idea, { getLanguage: () => project.language });
     const sub = subline();
     const updateSub = () => { sub.textContent = `> ${project.pageCountTarget} sahifa // ${project.panelCountTarget} kadr // ${project.defaultTemplate === 'dyn' ? 'DINAMIK' : project.defaultTemplate ?? '-'} shablon`; };
     updateSub();
@@ -34,6 +42,14 @@ export function render(container, ctx) {
 
     idea.oninput = () => { project.idea = idea.value; save(); };
     const scriptField = mountScriptField(project, { onChange: () => { save(); updateNext(); } });
+    // voice into the raw text (MATN) at its cursor
+    scriptField.addTool(micButton(() => scriptField.textarea, { getLanguage: () => project.language, before: () => scriptField.showText() }));
+    const variants = mountVariants(project, { onPick: (text) => {
+      project.script = text;
+      save();
+      scriptField.showView(true);
+      updateNext();
+    } });
     count.oninput = () => { if (count.value !== '') { setPages(count.value); save(); updateSub(); } };
     count.onchange = () => { setPages(count.value); count.value = project.pageCountTarget; save(); updateSub(); };
     review.onchange = () => { project.reviewBeforeImages = review.checked; save(); updateNext(); };
@@ -43,7 +59,7 @@ export function render(container, ctx) {
       if (!project.idea.trim()) { toast("Avval g'oyani yozing", 'error'); return; }
       const text = await runAi(ai, 'Yozilmoqda...', async (settings, chain) => {
         const { value } = await chain.run('text', (p) => p.generateText(
-          buildScriptPrompt(project.idea, project.language, project.panelCountTarget, project.pageCountTarget, settings.comic.story),
+          buildScriptPrompt(project.idea, project.language, project.panelCountTarget, project.pageCountTarget, projectStory(settings.comic.story, project)),
           { settings, temperature: textTemperature(settings.comic) }));
         const out = cleanScript(value); // the AI's markdown in the clean format
         await updateProject(project.id, (p) => setScript(p, out));
@@ -76,12 +92,12 @@ export function render(container, ctx) {
 
     const setting = (label, control) => el('div', { className: 'setting' }, el('span', { className: 'pill-label', textContent: label }), control);
     root.append(
-      el('div', { className: 'idea-box' }, field("G'oya", idea), el('div', { className: 'idea-actions' }, assist.live, assist.button, ai)),
+      el('div', { className: 'idea-box' }, field("G'oya", idea), el('div', { className: 'idea-actions' }, assist.live, ideaMic, assist.button, variants.button, ai)),
       el('div', { className: 'settings-row' },
         setting(`Sahifalar (${PAGE_LIMITS[0]}-${PAGE_LIMITS[1]})`, el('div', { className: 'count-pill' }, count)),
         setting('Sahifa shabloni', template),
         setting('Til', el('div', { className: 'select-pill' }, lang)),
         el('label', { className: 'check' }, review, el('span', { textContent: "Avval kadrlarni ko'rib chiqish" }))),
-      scriptField.root, next);
+      variants.box, scriptField.root, next);
   }, 'script');
 }

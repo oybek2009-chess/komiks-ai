@@ -5,8 +5,9 @@ import {
 } from '../core/comicmath.js';
 import { fitPageOverlays } from '../core/panelfit.js';
 import { LOOK_EXTRA_DEFAULTS } from '../core/comicextra.js';
-import { borderStrokes, sfxAllowance } from '../core/pagedeco.js';
-import { drawTexture, drawShadows, strokeBorder, drawPageNumber, drawGuides } from './decocanvas.js';
+import { borderStrokes, sfxAllowance, chapterStrip } from '../core/pagedeco.js';
+import { drawTexture, drawShadows, strokeBorder, drawPageNumber, drawGuides, drawChapterStrip } from './decocanvas.js';
+import { pageChapter } from '../core/chapters.js';
 
 export const PANEL_FILL = '#e4e1d6';
 export const BORDER = 6;
@@ -236,6 +237,8 @@ export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText
     drawSfxList(ctx, panel, r, measure, look, allow[i]);
   }
   if (look.pageNo) drawPageNumber(ctx, pageNo, look.pageNo, bg);
+  const chapter = look.chapters ? pageChapter(page) : null;
+  if (chapter) drawChapterStrip(ctx, chapterStrip(chapter));
   if (guides && look.safeArea) drawGuides(ctx);
 }
 

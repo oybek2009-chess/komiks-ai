@@ -75,7 +75,7 @@
   transition: border-color var(--ease), box-shadow var(--ease), transform var(--ease);
 }
 .style-card:hover { border-color: var(--accent); transform: translateY(-3px); }
-.style-card.on { border: 2px solid var(--accent); box-shadow: 0 0 24px rgba(212, 255, 30, .27); }
+.style-card.on { border: 2px solid var(--accent); box-shadow: 0 0 24px var(--accent-glow); }
 .style-pick, .style-pick:hover:not(:disabled) {
   display: flex; flex-direction: column; align-items: stretch; padding: 0; border: 0; background: transparent; color: var(--text);
   text-align: left; text-transform: none; letter-spacing: 0; white-space: normal; overflow-wrap: anywhere; min-width: 0;
@@ -91,14 +91,14 @@
 .style-card.on .style-check { display: grid; }
 .style-name { padding: 12px 12px 4px; font: 700 .85rem/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
 .style-num { color: var(--accent); }
-.style-desc { padding: 0 12px 10px; font-size: .8rem; line-height: 1.4; color: #aaa; }
+.style-desc { padding: 0 12px 10px; font-size: .8rem; line-height: 1.4; color: var(--soft-text); }
 .style-prompt { padding: 0 12px 12px; }
 .style-prompt summary { cursor: pointer; font: .7rem/1.4 var(--mono); letter-spacing: .1em; color: var(--accent); }
 .style-prompt code { display: block; margin-top: 6px; font: .7rem/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 .style-custom { border-style: dashed; }
-.loc-help { max-width: 1200px; margin: -4px 0 16px; padding: 18px 22px; border: 1px solid rgba(212, 255, 30, .33); background: #121408; }
+.loc-help { max-width: 1200px; margin: -4px 0 16px; padding: 18px 22px; border: 1px solid var(--help-line); background: var(--help-bg); }
 .loc-help-label { display: block; margin-bottom: 6px; font: 700 .72rem/1.2 var(--mono); letter-spacing: .08em; color: var(--accent); }
-.loc-help p { margin: 8px 0 12px; font-size: .9rem; line-height: 1.5; color: #ccc; }
+.loc-help p { margin: 8px 0 12px; font-size: .9rem; line-height: 1.5; color: var(--help-text); }
 .loc-empty { padding: 8px; display: grid; gap: 10px; align-content: start; }
 .loc-empty p { margin: 0; }
 .loc-example { padding: 8px 12px; font-size: .78rem; border: 1px dashed var(--line); }
@@ -189,7 +189,7 @@ button.big { padding: 14px 26px; font-size: .95rem; }
 .model-row input { font-family: var(--mono); font-size: .85rem; }
 .order { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .order li { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 10px; border: 1px solid var(--line); background: var(--field); }
-.order .grip { width: 14px; color: #6a6a6a; letter-spacing: -3px; font-weight: 700; cursor: grab; user-select: none; }
+.order .grip { width: 14px; color: var(--grip); letter-spacing: -3px; font-weight: 700; cursor: grab; user-select: none; }
 .order .num { font: 800 .8rem/1 var(--mono); color: var(--accent); width: 28px; }
 .order .num::before { content: "/0"; }
 .order .name { flex: 1; font: 600 .8rem/1.2 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
@@ -222,7 +222,7 @@ button.save-btn.is-saved::after { content: none; }
 /* script: next step CTA */
 .next-step {
   display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 4px;
-  padding: 16px; border: 1px solid var(--accent); background: rgba(212,255,30,.05);
+  padding: 16px; border: 1px solid var(--accent); background: var(--accent-wash);
 }
 .next-cta { flex: 1 1 280px; justify-content: space-between; padding: 18px 20px; font-size: .9rem; }
 .next-cta .next-num { opacity: .75; }
@@ -236,7 +236,7 @@ button.save-btn.is-saved::after { content: none; }
 /* comic: review mode (split, not drawn yet) */
 .review-banner {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px;
-  margin: 0 0 16px; padding: 14px 16px; border: 1px solid var(--accent); border-left-width: 4px; background: rgba(212,255,30,.05);
+  margin: 0 0 16px; padding: 14px 16px; border: 1px solid var(--accent); border-left-width: 4px; background: var(--accent-wash);
 }
 .review-banner p { margin: 0; flex: 1 1 320px; font: 600 .8rem/1.5 var(--mono); letter-spacing: 0.04em; text-transform: uppercase; }
 .panel .review-text {

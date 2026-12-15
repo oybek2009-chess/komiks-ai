@@ -55,7 +55,8 @@ export function mountScriptField(project, { onChange }) {
   const toggle = el('div', { className: 'seg small sd-toggle', role: 'group' }, viewBtn, textBtn);
   toggle.setAttribute('aria-label', "Ssenariy ko'rinishi");
   const label = el('span', { className: 'sd-label', textContent: 'Ssenariy' });
-  const root = el('div', { className: 'field script-field' }, el('div', { className: 'sd-head' }, label, toggle), view, textarea);
+  const tools = el('div', { className: 'sd-tools-row' }, toggle);
+  const root = el('div', { className: 'field script-field' }, el('div', { className: 'sd-head' }, label, tools), view, textarea);
 
   const has = () => !!project.script?.trim();
 
@@ -168,7 +169,11 @@ export function mountScriptField(project, { onChange }) {
       cards.push(editable('h2', 'sd-title', doc.title, 'Sarlavha', (v) => { doc.title = v; commit(); }, { placeholder: 'Sarlavha' }));
     }
     if (doc.intro?.length) cards.push(card('KIRISH', '', doc.intro, cards.length, null, 0));
-    doc.panels.forEach((p, i) => cards.push(card('KADR', String(i + 1).padStart(2, '0'), p.lines, cards.length, i, doc.panels.length)));
+    doc.panels.forEach((p, i) => {
+      // a chapter heading ("## 1-bob: Nomi") above the panel that opens it; emptied -> removed
+      if (p.chapter) cards.push(editable('div', 'sd-chapter', p.chapter, 'Bob sarlavhasi', (v) => { if (v.trim()) p.chapter = v.trim(); else delete p.chapter; commit(); }));
+      cards.push(card('KADR', String(i + 1).padStart(2, '0'), p.lines, cards.length, i, doc.panels.length));
+    });
     const addPanel = el('button', { type: 'button', className: 'sd-add-panel', textContent: "+ Kadr qo'shish", onclick: () => {
       doc.panels.push({ n: doc.panels.length + 1, lines: [{ kind: 'scene', text: '' }] });
       commit();
@@ -185,6 +190,9 @@ export function mountScriptField(project, { onChange }) {
   return {
     root,
     textarea,
+    addTool(node) { tools.prepend(node); },
+    // the raw text (MATN), e.g. before voice input goes in at its cursor
+    showText() { if (textarea.hidden) setMode('text'); },
     // after the AI wrote the script: formatted view with the cards animating in
     showView(animate = true) {
       doc = parseScriptDoc(project.script);

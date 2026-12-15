@@ -65,3 +65,16 @@ export function drawGuides(ctx) {
   ctx.strokeRect(m, m, PAGE.width - 2 * m, PAGE.height - 2 * m);
   ctx.restore();
 }
+
+// strip from pagedeco.chapterStrip()
+export function drawChapterStrip(ctx, s) {
+  ctx.save();
+  ctx.fillStyle = s.fill;
+  ctx.fillRect(s.x, s.y, s.w, s.h);
+  ctx.fillStyle = s.ink;
+  ctx.font = `800 ${s.px}px ${s.font}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(s.text, s.x + s.w / 2, s.y + s.h / 2);
+  ctx.restore();
+}

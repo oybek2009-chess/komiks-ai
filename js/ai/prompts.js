@@ -1,7 +1,8 @@
 import { uid } from '../core/project.js';
 import { placeSfx } from '../core/comicmath.js';
 import { stylePrompt } from '../core/defaults.js';
-import { ideaLength, toneLines, dialogueLines } from './storyprompt.js';
+import { ideaLength, toneLines, dialogueLines, sequelLines, chapterLines } from './storyprompt.js';
+import { scriptChapters } from '../core/chapters.js';
 
 const PARSE_ERROR = "AI javobini tushunib bo'lmadi";
 // FLUX has no negative prompt and tends to draw whatever words a prompt names, so image prompts
@@ -34,16 +35,19 @@ const DYNAMIC = 'Dynamic composition, expressive acting, strong silhouette.';
 export function shotPrompt(shot) {
   return SHOT_TEXT[shot] ?? '';
 }
-const LANG_NAMES = { uz: 'Uzbek (Latin script)', en: 'English', ru: 'Russian' };
+const LANG_NAMES = {
+  uz: 'Uzbek (Latin script)', en: 'English', ru: 'Russian', tr: 'Turkish', kk: 'Kazakh', ky: 'Kyrgyz', tg: 'Tajik',
+};
 
-const langName = (code) => LANG_NAMES[code] ?? code;
+export const langName = (code) => LANG_NAMES[code] ?? code;
 
 // pageCountTarget (optional): the comic is long, so the story must carry that many pages.
 // story (optional): settings.comic.story; non-default tone/audience/dialogue add lines.
 export function buildScriptPrompt(idea, language, panelCountTarget, pageCountTarget, story) {
   const pages = Number(pageCountTarget) > 0 ? Math.round(Number(pageCountTarget)) : Math.max(1, Math.ceil(Number(panelCountTarget) / 4) || 1);
-  const extra = [...toneLines(story), ...dialogueLines(story)];
+  const extra = [...toneLines(story), ...dialogueLines(story), ...chapterLines(story)];
   return `Write a comic script in ${langName(language)} based on this idea:\n${idea}\n\n`
+    + sequelLines(story).join('')
     + `The story must be long enough for about ${panelCountTarget} panels across ${pages} pages, with a clear beginning, middle and end. `
     + 'Write it as many short consecutive scenes, separated by blank lines. Describe each scene briefly and give the characters short dialogue lines. '
     + (extra.length ? `${extra.join(' ')} ` : '')
@@ -59,6 +63,7 @@ export function buildIdeaPrompt({ language, seedText = '', avoid = [], ingredien
     'No clichés: no "chosen one", no "it was all a dream", no generic good-versus-evil.',
     `Use these ingredients: genre: ${ingredients.genre}; setting: ${ingredients.setting}; protagonist: ${ingredients.protagonist}; twist: ${ingredients.twist}; tone: ${ingredients.tone}.`,
     ...toneLines(story), // "Ssenariy va g'oya": the chosen tone/audience win over the random one
+    ...sequelLines(story).map((x) => x.trim()), // a sequel's idea continues the earlier part
   ];
   if (seed) lines.push(`Start from the user's text below. Keep the user's words and continue or expand them into the full idea:\n${seed}`);
   const recent = (avoid ?? []).filter((x) => typeof x === 'string' && x.trim());
@@ -94,6 +99,9 @@ export function buildSplitPrompt(project, part = null, story) {
     + '"caption" is a short narration box (time, place, inner monologue), otherwise null; a character\'s thoughts stay dialogue lines with kind "thought". '
     + '"speakerSide" is where the first speaker stands in the frame.\n'
     + (talk.length ? `${talk.join(' ')}\n` : '')
+    + (story?.chapters && scriptChapters(project.script).length
+      ? 'The script has chapter heading lines starting with "##". Give the first panel of each chapter an extra field "chapter":"<that heading without the ##>"; other panels get no "chapter".\n'
+      : '')
     + 'Rules for "scene": plain English for an image generator. Describe every visible person by age, look and clothing '
     + '(not by name), plus the setting, the action and the camera framing. No dialogue, no quoted text, no written words or signs.\n'
     + (hasChars
@@ -102,7 +110,7 @@ export function buildSplitPrompt(project, part = null, story) {
     + `Characters:\n${chars}\nLocations:\n${locs}\n\nScript:\n${project.script ?? ''}`;
 }
 
-function extractJson(text) {
+export function extractJson(text) {
   const s = String(text ?? '');
   const start = s.indexOf('{');
   if (start < 0) return null;
@@ -236,6 +244,7 @@ export function parsePanels(text, project) {
       locationId: byName(project.locations, p.location)?.id ?? null,
       dialogue,
       imageId: null, provider: null, status: 'empty', error: null,
+      ...(typeof p.chapter === 'string' && p.chapter.trim() ? { chapter: p.chapter.trim().slice(0, 80) } : {}), // generate.js validates it
     });
   }
   if (!panels.length) throw new Error(PARSE_ERROR);

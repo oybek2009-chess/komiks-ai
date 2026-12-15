@@ -123,3 +123,12 @@ export function applyMotionSetting(on) {
 }
 export const reducedMotion = () => document.documentElement.classList.contains('reduce-motion')
   || !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+// "Mavzu" (Umumiy): dark = the original look (no attribute), light, or system (CSS follows
+// prefers-color-scheme). The colours are CSS variables (css/base.css).
+export function applyTheme(theme) {
+  const root = document.documentElement;
+  if (theme === 'light' || theme === 'system') root.dataset.theme = theme; else delete root.dataset.theme;
+  const light = theme === 'light' || (theme === 'system' && !!globalThis.matchMedia?.('(prefers-color-scheme: light)').matches);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', light ? '#f4f3ee' : '#0b0b0b');
+}

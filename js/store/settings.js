@@ -10,7 +10,9 @@ const ORDERABLE = ['server', ...PROVIDERS];
 export const PAGE_COUNT_LIMITS = [10, 30];
 export const GENERAL_DEFAULTS = Object.freeze({
   defaultStyle: DEFAULTS.styles[0], defaultPages: 10, confirmDelete: true, ideaTab: true, reduceMotion: false,
+  theme: 'dark', // Qorong'i (the original look) | Yorug' | Tizim (prefers-color-scheme)
 });
+export const THEMES = ['dark', 'light', 'system'];
 
 function normalizeGeneral(raw) {
   const g = obj(raw), D = GENERAL_DEFAULTS;
@@ -20,6 +22,7 @@ function normalizeGeneral(raw) {
     confirmDelete: bool(g.confirmDelete, D.confirmDelete),
     ideaTab: bool(g.ideaTab, D.ideaTab),
     reduceMotion: bool(g.reduceMotion, D.reduceMotion),
+    theme: oneOf(g.theme, THEMES, D.theme),
   };
 }
 

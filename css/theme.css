@@ -1,0 +1,33 @@
+/* "Mavzu" (Sozlamalar > Umumiy). Qorong'i: no data-theme, the original palette in base.css.
+   Yorug': <html data-theme="light">. Tizim: <html data-theme="system">, light only when the
+   system prefers it. Contrast (WCAG): text 16.5:1, muted 6.3:1, accent text 6.8:1, white on
+   accent 7.5:1, danger 6.2:1 on the page background. */
+:root[data-theme="light"] {
+  --bg: #f4f3ee; --surface: #ffffff; --surface-2: #e9e7df; --field: #ffffff; --line: #c9c6bb;
+  --text: #15150f; --muted: #5a594f; --accent: #3b5e00; --accent-hover: #4a7400; --on-accent: #ffffff; --danger: #b3141b;
+  --grid: #00000008; --line-strong: #b5b2a6; --dim: #6b6a60; --danger-wash: #fbe9e9; --accent-wash: rgba(59,94,0,.06);
+  --accent-glow: rgba(59,94,0,.25); --scan: transparent; --soft-text: #4a4940; --help-bg: #eef3dc; --help-text: #2e2d25;
+  --help-line: rgba(59,94,0,.35); --dash: #a9a69b; --hover-line: #9e9b90; --grip: #8a887d; --track: #d9d6cc;
+  --ring: var(--accent);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] {
+    --bg: #f4f3ee; --surface: #ffffff; --surface-2: #e9e7df; --field: #ffffff; --line: #c9c6bb;
+    --text: #15150f; --muted: #5a594f; --accent: #3b5e00; --accent-hover: #4a7400; --on-accent: #ffffff; --danger: #b3141b;
+    --grid: #00000008; --line-strong: #b5b2a6; --dim: #6b6a60; --danger-wash: #fbe9e9; --accent-wash: rgba(59,94,0,.06);
+    --accent-glow: rgba(59,94,0,.25); --scan: transparent; --soft-text: #4a4940; --help-bg: #eef3dc; --help-text: #2e2d25;
+    --help-line: rgba(59,94,0,.35); --dash: #a9a69b; --hover-line: #9e9b90; --grip: #8a887d; --track: #d9d6cc;
+    --ring: var(--accent);
+    color-scheme: light;
+  }
+}
+
+/* Parts that sit on pictures or are black on purpose (cover overlays, panel tools, the comic
+   action bar, toasts) keep the dark palette in every theme, so their contrast never changes. */
+:root[data-theme] :is(.pin-media, .pin-actions, .portrait-empty, .style-art, .panel .badge, .pbar, .pframe-bar, .actionbar, .toast, .icon-btn.light) {
+  --bg: #0b0b0b; --surface: #141414; --surface-2: #1c1c1c; --field: #0f0f0f; --line: #2a2a2a;
+  --text: #e8e8e8; --muted: #8a8a8a; --accent: #d4ff1e; --accent-hover: #e6ff66; --on-accent: #0b0b0b; --danger: #ff3b3b;
+  --ring: #d4ff1e;
+  color-scheme: dark;
+}

@@ -10,6 +10,9 @@ import { el, field, chipGroup, screenTitle, subline, requestAutoStart, templateC
 import { statusCard } from './statusCard.js';
 import { iconButton, busyTarget } from './icons.js';
 import { attachIdeaAssist } from './ideaAssist.js';
+import { micButton } from './voice.js';
+import { createSequel, translateCopy } from './projectActions.js';
+import { TEMPLATES, TONE_LABELS, AUDIENCE_LABELS } from '../core/templates.js';
 
 function dataUrlToBlob(url) {
   const comma = url.indexOf(',');
@@ -74,6 +77,8 @@ export async function render(container, ctx) {
       el('button', { className: 'primary pin-open', textContent: 'Ochish', onclick: open }),
       el('div', { className: 'pin-tools' },
         iconButton('copy', 'Nusxa', { className: 'light', onclick: () => duplicate(p.id) }),
+        iconButton('sequel', 'Davomini yaratish', { className: 'light', onclick: (e) => createSequel(p.id, e.currentTarget, ctx) }),
+        iconButton('globe', 'Tarjima qilish', { className: 'light', onclick: (e) => translateCopy(p.id, e.currentTarget, refresh) }),
         exp,
         iconButton('trash', "O'chirish", { className: 'light danger', onclick: () => remove(p) })));
     loadCover(p, media).catch(() => {});
@@ -103,7 +108,10 @@ export async function render(container, ctx) {
   async function createFull() {
     const text = idea.value.trim();
     if (!text) { toast("Avval g'oyani yozing", 'error'); idea.focus(); return; }
-    const project = createProject(nameFromIdea(text), { review: loadSettings().comic.gen.review, style: loadSettings().general.defaultStyle });
+    const story = loadSettings().comic.story;
+    const project = createProject(nameFromIdea(text), { review: loadSettings().comic.gen.review, style: styleSel.value });
+    // a tone/audience other than the settings' (e.g. from a template) stays with this project
+    if (tone.value !== story.tone || audience.value !== story.audience) project.story = { tone: tone.value, audience: audience.value };
     project.idea = text;
     project.pageCountTarget = clampPageCount(count.value);
     ensurePageCount(project, loadSettings().comic.panel.perPage); // panels = pages x panels per page
@@ -159,7 +167,8 @@ export async function render(container, ctx) {
 
   const idea = el('textarea', { rows: 4, placeholder: "Masalan: 1000-darajali qahramon qayta tug'ilib, 1-sinfga boradi" });
   idea.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) createFull(); });
-  const assist = attachIdeaAssist(idea, { getLanguage: () => lang.value });
+  const assist = attachIdeaAssist(idea, { getLanguage: () => lang.value, getStory: () => ({ ...loadSettings().comic.story, tone: tone.value, audience: audience.value }) });
+  const mic = micButton(() => idea, { getLanguage: () => lang.value });
   const count = el('input', { type: 'number', min: PAGE_LIMITS[0], max: PAGE_LIMITS[1], value: loadSettings().general.defaultPages });
   count.setAttribute('aria-label', `Sahifalar soni (${PAGE_LIMITS[0]}-${PAGE_LIMITS[1]})`);
   const countHint = el('span', { className: 'count-hint' });
@@ -175,6 +184,29 @@ export async function render(container, ctx) {
   const lang = el('select');
   lang.setAttribute('aria-label', 'Til');
   for (const [v, t] of [['uz', "O'zbekcha"], ['en', 'English'], ['ru', 'Русский']]) lang.append(el('option', { value: v, textContent: t, selected: v === DEFAULTS.language }));
+  const select = (label, options, value) => {
+    const s = el('select');
+    s.setAttribute('aria-label', label);
+    for (const [v, t] of options) s.append(el('option', { value: v, textContent: t, selected: v === value }));
+    return s;
+  };
+  const styleSel = select('Uslub', DEFAULTS.styles.map((v) => [v, v]), loadSettings().general.defaultStyle);
+  const tone = select('Ohang', TONE_LABELS, loadSettings().comic.story.tone);
+  const audience = select('Auditoriya', AUDIENCE_LABELS, loadSettings().comic.story.audience);
+  // "Shablonlar": a starter fills the idea, style, pages, tone and audience
+  const starters = el('div', { className: 'starters', role: 'group' }, ...TEMPLATES.map((t) => el('button', {
+    type: 'button', className: 'chip', textContent: t.name, onclick: () => {
+      idea.value = t.idea;
+      idea.dispatchEvent(new Event('input', { bubbles: true }));
+      styleSel.value = t.style;
+      count.value = t.pages;
+      updateHint();
+      tone.value = t.tone;
+      audience.value = t.audience;
+      idea.focus();
+    },
+  })));
+  starters.setAttribute('aria-label', 'Shablonlar');
   const opt = (label, control) => el('div', { className: 'setting' }, el('span', { className: 'pill-label', textContent: label }), control);
   const steps = [
     ["G'oya yozing", "Bir-ikki gap yetarli: kim, qayerda, nima bo'ladi."],
@@ -198,12 +230,16 @@ export async function render(container, ctx) {
         sub,
         el('div', { className: 'idea-hero' },
           field("G'oya", idea),
-          el('div', { className: 'idea-tools' }, assist.button, assist.live),
+          el('div', { className: 'starters-row' }, el('span', { className: 'pill-label', textContent: 'Shablonlar' }), starters),
+          el('div', { className: 'idea-tools' }, mic, assist.button, assist.live),
           el('div', { className: 'settings-row' },
             opt('Sahifalar', el('div', { className: 'count-pill' }, count)),
             countHint,
             opt('Shablon', templates),
-            opt('Til', el('div', { className: 'select-pill' }, lang))),
+            opt('Til', el('div', { className: 'select-pill' }, lang)),
+            opt('Uslub', el('div', { className: 'select-pill' }, styleSel)),
+            opt('Ohang', el('div', { className: 'select-pill' }, tone)),
+            opt('Auditoriya', el('div', { className: 'select-pill' }, audience))),
           el('button', { className: 'primary big make-btn', textContent: 'Komiks yaratish', onclick: createFull })),
         el('div', { className: 'hero-links' },
           el('button', { textContent: 'Import .json', onclick: () => fileInput.click() }),

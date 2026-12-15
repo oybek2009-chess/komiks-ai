@@ -6,7 +6,7 @@ import * as style from './ui/style.js';
 import * as comic from './ui/comic.js';
 import { parseHash } from './core/route.js';
 import { toast } from './ui/dialogs.js';
-import { applyMotionSetting } from './ui/common.js';
+import { applyMotionSetting, applyTheme } from './ui/common.js';
 import { loadSettings } from './store/settings.js';
 import { getProject, sweepOrphanImagesSoon } from './store/db.js';
 import { needsDrawing, formatClock } from './core/uihelpers.js';
@@ -70,6 +70,8 @@ async function renderRoute() {
 }
 
 applyMotionSetting(loadSettings().general.reduceMotion); // Umumiy: "Harakatni kamaytirish"
+applyTheme(loadSettings().general.theme); // Umumiy: "Mavzu"
+globalThis.matchMedia?.('(prefers-color-scheme: light)').addEventListener?.('change', () => applyTheme(loadSettings().general.theme));
 window.addEventListener('hashchange', renderRoute);
 const topbar = document.querySelector('.topbar');
 const onScroll = () => topbar?.classList.toggle('scrolled', window.scrollY > 4);

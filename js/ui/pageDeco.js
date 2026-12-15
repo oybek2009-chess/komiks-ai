@@ -4,6 +4,7 @@
 import { PAGE } from '../core/layout.js';
 import {
   borderStrokes, shadowPolys, SHADOW_COLOR, pageNumberSpot, PAGE_NO_FONT, contrastInk, textureDots, TEXTURE_ALPHA,
+  chapterStrip,
 } from '../core/pagedeco.js';
 import { BORDER, INSET_OUTLINE, INSET_RING } from '../export/render.js';
 
@@ -74,10 +75,21 @@ export function pageUnderlay(slots, look, bg) {
   return out;
 }
 
-// Layer over the panels: the page number and the safe-area guide (screen only).
-export function pageOverlay(n, look, bg) {
-  if (!look.pageNo && !look.safeArea) return null;
+// Layer over the panels: the page number, the chapter strip (chapter: its heading or null) and
+// the safe-area guide (screen only).
+export function pageOverlay(n, look, bg, chapter = null) {
+  const strip = look.chapters && chapter ? chapterStrip(chapter) : null;
+  if (!look.pageNo && !look.safeArea && !strip) return null;
   const svg = pageSvg('page-over');
+  if (strip) {
+    svg.append(svgEl('rect', { x: strip.x, y: strip.y, width: strip.w, height: strip.h, fill: strip.fill }));
+    const t = svgEl('text', {
+      x: strip.x + strip.w / 2, y: strip.y + strip.h / 2, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: strip.ink,
+      'font-size': strip.px, 'font-weight': 800, 'font-family': strip.font,
+    });
+    t.textContent = strip.text;
+    svg.append(t);
+  }
   if (look.pageNo) {
     const s = pageNumberSpot(n, look.pageNo);
     const t = svgEl('text', {

@@ -10,6 +10,8 @@ import { DEFAULTS } from './defaults.js';
 import { cleanScript } from './scriptdoc.js';
 import { genRetries, layoutAllow, normalizeComicSettings } from './comicsettings.js';
 import { textTemperature, imageConcurrency, imageExtras, lockSeed } from './genopts.js';
+import { projectStory } from '../ai/storyprompt.js';
+import { applyChapters } from './chapters.js';
 
 const DYNAMIC_DEFAULT = 'dyn';
 const NEED_INPUT = "Ssenariy yoki g'oya kiriting";
@@ -64,7 +66,10 @@ export async function generateComic(project, opts = {}) {
   const list = Array.isArray(providers) ? providers : Object.values(providers);
   const order = settings.order ?? FALLBACK_ORDER;
   const retries = genRetries(settings.comic); // "Komiks ko'rinishi": retries of a failed panel image
-  const story = normalizeComicSettings(settings.comic).story; // "Ssenariy va g'oya" prompt options
+  // "Ssenariy va g'oya" prompt options + the project's template tone/audience and sequel summary
+  const story = projectStory(normalizeComicSettings(settings.comic).story, project);
+  // "Boblar": the first panel of each chapter keeps its heading (validated), otherwise none do
+  const chapters = (panels, script) => (story.chapters ? applyChapters(panels, script) : panels.map((x) => { delete x.chapter; return x; }));
   const extras = imageExtras(settings.comic); // style details and "Avoid:" words of every image prompt
   const temperature = textTemperature(settings.comic);
 
@@ -224,7 +229,7 @@ export async function generateComic(project, opts = {}) {
         p.generateText(buildSplitPrompt(project, null, story), { settings, json: true, signal }));
       const auto = before?.length ? [] : parseAutoCharacters(value);
       if (auto.length) project.characters = auto;
-      try { return { panels: parsePanels(value, project), provider }; } catch (e) { project.characters = before; throw e; }
+      try { return { panels: chapters(parsePanels(value, project), project.script), provider }; } catch (e) { project.characters = before; throw e; }
     }
     const n = chunks.length;
     splitTotal = n;
@@ -243,7 +248,7 @@ export async function generateComic(project, opts = {}) {
           const auto = parseAutoCharacters(out.value);
           if (auto.length) project.characters = auto;
         }
-        panels.push(...parsePanels(out.value, { ...part, characters: project.characters }));
+        panels.push(...chapters(parsePanels(out.value, { ...part, characters: project.characters }), chunks[i]));
       }
     } catch (e) { project.characters = before; throw e; }
     return { panels, provider };

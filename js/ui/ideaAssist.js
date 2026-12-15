@@ -16,7 +16,8 @@ const BUSY = "G'OYA YOZILMOQDA…";
 // 🎲 button ask the AI for a fresh idea; text the user typed is sent as a seed to expand.
 // getLanguage() -> 'uz'|'en'|'ru'. The textarea gets a normal 'input' event once the idea is in,
 // so screens that autosave on input keep working. Returns { button, live } to place in the UI.
-export function attachIdeaAssist(textarea, { getLanguage }) {
+// getStory() (optional) -> the story options to use (a project's tone/audience, sequel summary).
+export function attachIdeaAssist(textarea, { getLanguage, getStory = () => loadSettings().comic.story }) {
   const placeholder = textarea.placeholder;
   let aiFilled = false;
   let edited = false;
@@ -72,7 +73,7 @@ export function attachIdeaAssist(textarea, { getLanguage }) {
     const before = textarea.value;
     const seedText = aiFilled && !edited ? '' : before.trim();
     const ingredients = drawIngredients(makeRng(randomSeed()));
-    const prompt = buildIdeaPrompt({ language: getLanguage(), seedText, avoid: loadIdeas(), ingredients, story: loadSettings().comic.story });
+    const prompt = buildIdeaPrompt({ language: getLanguage(), seedText, avoid: loadIdeas(), ingredients, story: getStory() });
     pending = new AbortController();
     const { signal } = pending;
     live.textContent = BUSY;

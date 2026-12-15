@@ -4,6 +4,7 @@ import { PAGE_PRESETS, LIMITS } from '../core/comicsettings.js';
 import { EXTRA_LIMITS as X } from '../core/comicextra.js';
 import { el } from './common.js';
 import { seg, slider, colour, toggle, textField, hint } from './csControls.js';
+import { TONE_LABELS, AUDIENCE_LABELS } from '../core/templates.js';
 
 const SML = [['S', 'S'], ['M', 'M'], ['L', 'L']];
 const FONTS = [['comic', 'Komiks'], ['sans', 'Sans'], ['serif', 'Serif'], ['hand', "Qo'lyozma"]];
@@ -100,11 +101,12 @@ export function comicSections({ at, bind, caps, setCaps }) {
     ] },
     { id: 'ssenariy', title: "SSENARIY VA G'OYA", groups: ['story'], rows: [
       b(seg("G'oya uzunligi", [['3-4', '3-4 gap'], ['4-5', '4-5 gap'], ['6-8', '6-8 gap']], ...at('story', 'ideaLength'))),
-      b(seg('Hikoya ohangi', [['any', 'Har qanday'], ['funny', 'Kulgili'], ['drama', 'Dramatik'], ['adventure', 'Sarguzasht'], ['horror', "Qo'rqinchli"], ['kids', 'Bolalar uchun']], ...at('story', 'tone'))),
-      b(seg('Auditoriya', [['any', 'Har qanday'], ['kids', 'Bolalar'], ['teens', "O'smirlar"], ['adults', 'Kattalar']], ...at('story', 'audience'))),
+      b(seg('Hikoya ohangi', TONE_LABELS, ...at('story', 'tone'))),
+      b(seg('Auditoriya', AUDIENCE_LABELS, ...at('story', 'audience'))),
       b(seg('Dialog miqdori', [['low', 'Kam'], ['mid', "O'rta"], ['high', "Ko'p"]], ...at('story', 'dialogue')), "Ssenariy va kadrlarga bo'lishda gaplar qanchalik ko'p bo'lishi"),
       b(toggle("Pufakdagi so'zlarni cheklash", ...at('story', 'wordsLimit'))),
       b(slider("Pufakda ko'pi bilan", X.maxWords, "so'z", ...at('story', 'maxWords')), "Yoqilgan bo'lsa, AI har bir gapni shu so'zdan oshirmaydi"),
+      b(toggle('Boblar', ...at('story', 'chapters')), "AI ssenariyni \"## 1-bob: Nomi\" qatorlari bilan boblarga bo'ladi; bob boshlangan sahifa tepasida bob nomi chizig'i chiziladi (eksportda ham)"),
     ] },
   ];
 }

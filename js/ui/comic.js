@@ -5,6 +5,7 @@ import { pageImageType } from '../core/exportopts.js';
 import { BORDER, DEFAULT_LOOK, measureText } from '../export/render.js';
 import { placeImage, createFraming } from './framing.js';
 import { borderSvg, pageUnderlay, pageOverlay } from './pageDeco.js';
+import { pageChapter } from '../core/chapters.js';
 import { useComicLook } from '../export/look.js';
 import { PAGE_PRESETS, LIMITS, normalizeProjectPage, layoutAllow } from '../core/comicsettings.js';
 import { fitPageOverlays, slotLimits, fitBubbleBox, fitSfx } from '../core/panelfit.js';
@@ -242,7 +243,7 @@ export async function render(container, ctx) {
         if (!reviewing) Object.assign(panel, fitted[i]);
         sheet.append(panelEl(page, panel, slots[i], i, caps, slotLimits(slots, i), allow[i]));
       });
-      const over = pageOverlay(n, look, bg);
+      const over = pageOverlay(n, look, bg, pageChapter(page));
       if (over) sheet.append(over);
       const dyn = DYNAMIC_COUNTS.includes(page.panels.length);
       const current = isDynamic(page.template) ? 'dyn' : page.template;

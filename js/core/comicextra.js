@@ -40,7 +40,7 @@ export const EXTRA_DEFAULTS = Object.freeze({
   sfx: Object.freeze({ outline: 'M', font: 'impact', depth: false, max: 'all' }),
   export: Object.freeze({ format: 'png', jpegQuality: 92, pdfMargin: 0, cover: false }),
   gen: Object.freeze({ temperature: 'auto', concurrency: 1, timeout: 90, styleExtra: '', negative: '', lockSeed: false }),
-  story: Object.freeze({ ideaLength: '4-5', tone: 'any', audience: 'any', dialogue: 'mid', wordsLimit: false, maxWords: 14 }),
+  story: Object.freeze({ ideaLength: '4-5', tone: 'any', audience: 'any', dialogue: 'mid', wordsLimit: false, maxWords: 14, chapters: false }),
 });
 
 // Free text that goes into an image prompt: one line, no quotes/brackets (FLUX paints quoted
@@ -122,6 +122,7 @@ export function normalizeExtra(raw) {
       dialogue: oneOf(y.dialogue, STORY.dialogue, D.story.dialogue),
       wordsLimit: bool(y.wordsLimit, D.story.wordsLimit),
       maxWords: int(y.maxWords, L.maxWords, D.story.maxWords),
+      chapters: bool(y.chapters, D.story.chapters),
     },
   };
 }
@@ -135,7 +136,7 @@ export const DEFAULT_LETTER = Object.freeze({
 // Drawing extras of comicLook(); with the defaults nothing changes.
 export const LOOK_EXTRA_DEFAULTS = Object.freeze({
   pageNo: null, texture: 'none', safeArea: false, borderStyle: 'solid', shadow: 0,
-  sfxOutline: 1, sfxFont: SFX_FONT, sfxDepth: false, sfxMax: Infinity, letter: DEFAULT_LETTER,
+  sfxOutline: 1, sfxFont: SFX_FONT, sfxDepth: false, sfxMax: Infinity, letter: DEFAULT_LETTER, chapters: false,
 });
 
 // c: a normalized comic block.
@@ -151,6 +152,7 @@ export function lookExtra(c) {
     sfxFont: SFX_FONTS[c.sfx.font],
     sfxDepth: c.sfx.depth,
     sfxMax: c.sfx.max === 'all' ? Infinity : c.sfx.max,
+    chapters: c.story.chapters, // chapter title strips (Ssenariy va g'oya: Boblar)
     letter: {
       stroke: t.stroke, pad: PAD_K[t.padding], lineHeight: t.lineHeight, align: t.align, bold: t.bold,
       minFont: t.minFont, tailW: TAIL_K[t.tail], shadow: t.shadow,

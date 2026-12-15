@@ -3,7 +3,7 @@ import {
 } from '../store/settings.js';
 import { DEFAULTS } from '../core/defaults.js';
 import { toast, confirmDialog } from './dialogs.js';
-import { el, screenTitle, subline, applyMotionSetting } from './common.js';
+import { el, screenTitle, subline, applyMotionSetting, applyTheme } from './common.js';
 import { icon, iconButton } from './icons.js';
 import { puterSignIn, puterSignOut, puterStatus } from '../ai/providers/puter.js';
 import { savePuterConsent } from './puterConsent.js';
@@ -156,6 +156,13 @@ export function render(container) {
   const confirmDel = el('input', { type: 'checkbox', checked: g.confirmDelete });
   const ideaTab = el('input', { type: 'checkbox', checked: g.ideaTab });
   const motion = el('input', { type: 'checkbox', checked: g.reduceMotion });
+  const theme = el('select', {});
+  for (const [v, t] of [['dark', "Qorong'i"], ['light', "Yorug'"], ['system', 'Tizim']]) theme.append(el('option', { value: v, textContent: t, selected: v === g.theme }));
+  theme.onchange = () => { // saves itself at once, like the Puter switch
+    const cur = loadSettings();
+    saveSettings({ ...cur, general: { ...cur.general, theme: theme.value } });
+    applyTheme(loadSettings().general.theme);
+  };
 
   const fileInput = el('input', { type: 'file', accept: 'application/json,.json', hidden: true });
   const exportBtn = el('button', { type: 'button', className: 'cs-reset', textContent: 'Sozlamalarni eksport (.json)' });
@@ -170,6 +177,7 @@ export function render(container) {
     try {
       saveSettings(importSettings(loadSettings(), await f.text()));
       applyMotionSetting(loadSettings().general.reduceMotion);
+      applyTheme(loadSettings().general.theme);
       toast('Sozlamalar yuklandi', 'ok');
       render(container);
     } catch { toast('Fayl mos emas', 'error'); }
@@ -179,12 +187,14 @@ export function render(container) {
     if (!(await confirmDialog('Hammasini standartga qaytarish?', "Barcha sozlamalar standart qiymatga qaytadi. API kalitlari saqlanib qoladi.", 'Qaytarish'))) return;
     saveSettings(resetSettings(loadSettings()));
     applyMotionSetting(false);
+    applyTheme(loadSettings().general.theme);
     toast('Standart sozlamalar tiklandi', 'ok');
     render(container);
   };
 
   const general = section('general', 'Umumiy',
     field('Til', lang),
+    hint(field('Mavzu', theme), "Qorong'i — asl ko'rinish; Yorug' — oq fon; Tizim — qurilma sozlamasiga qarab"),
     check("Pullik provayderga o'tishdan oldin so'rash", paid),
     hint(field('Yangi loyiha uslubi', style), "Yangi loyihalar shu uslub bilan ochiladi"),
     hint(field(`Yangi loyiha sahifalari (${PAGE_COUNT_LIMITS[0]}-${PAGE_COUNT_LIMITS[1]})`, pages), "Loyihalar ekranidagi sahifa sonining boshlang'ich qiymati"),
@@ -207,12 +217,13 @@ export function render(container) {
       askBeforePaid: paid.checked,
       general: {
         defaultStyle: style.value, defaultPages: Number(pages.value), confirmDelete: confirmDel.checked,
-        ideaTab: ideaTab.checked, reduceMotion: motion.checked,
+        ideaTab: ideaTab.checked, reduceMotion: motion.checked, theme: theme.value,
       },
     };
     try {
       saveSettings(next);
       applyMotionSetting(loadSettings().general.reduceMotion);
+      applyTheme(loadSettings().general.theme);
       pages.value = loadSettings().general.defaultPages;
       toast('Sozlamalar saqlandi', 'ok');
     } catch { toast('Saqlab bo\'lmadi', 'error'); }

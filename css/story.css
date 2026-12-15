@@ -1,0 +1,35 @@
+/* Story and convenience: templates, voice input, script variants, chapters in the script view. */
+.idea-tools { gap: 8px; align-items: center; }
+.mic-btn { width: 36px; height: 36px; border: 1px dashed var(--accent); color: var(--accent); background: transparent; }
+.mic-btn:hover:not(:disabled) { border-style: solid; }
+.mic-btn.is-recording { background: var(--danger); border: 1px solid var(--danger); color: #fff; animation: mic-pulse 1s ease-in-out infinite; }
+@keyframes mic-pulse { 50% { opacity: .6; } }
+.reduce-motion .mic-btn.is-recording { animation: none; }
+@media (prefers-reduced-motion: reduce) { .mic-btn.is-recording { animation: none; } }
+.sd-tools-row { display: flex; align-items: center; gap: 8px; }
+
+.starters-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 12px; }
+.starters { display: flex; flex-wrap: wrap; gap: 6px; }
+.starters .chip { padding: 7px 10px; border: 1px solid var(--line); font: 600 .75rem/1 var(--mono); letter-spacing: .04em; }
+.starters .chip:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+
+.variants { margin: 0 0 18px; padding: 14px; border: 1px solid var(--accent); background: var(--accent-wash); }
+.variants-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.variants-head h2 { margin: 0; }
+.variants-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+@media (max-width: 900px) { .variants-grid { grid-template-columns: 1fr; } }
+.variant { display: flex; flex-direction: column; min-width: 0; background: var(--surface); border: 1px solid var(--line); }
+.variant.failed { opacity: .7; }
+.variant-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.variant-head strong { font: 800 .8rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+.variant-head button { padding: 7px 12px; }
+.variant .muted { padding: 10px; }
+.variant-text {
+  margin: 0; padding: 10px; max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: .8rem/1.5 var(--mono); color: var(--text);
+}
+
+.sd-chapter {
+  padding: 8px 12px; background: #1d1d28; color: #f4f1e8; border-left: 3px solid var(--accent);
+  font: 800 .9rem/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+}

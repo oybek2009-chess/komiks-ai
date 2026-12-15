@@ -39,9 +39,9 @@
 .add-card {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
   width: 100%; min-height: 180px; padding: 24px;
-  border: 1px dashed #4a4a4a; background: transparent; color: var(--muted); white-space: normal;
+  border: 1px dashed var(--dash); background: transparent; color: var(--muted); white-space: normal;
 }
-.add-card:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); background: rgba(212,255,30,.04); }
+.add-card:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); background: var(--accent-wash); }
 .add-card .plus {
   display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid currentColor;
 }

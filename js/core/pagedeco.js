@@ -101,3 +101,18 @@ export function sfxAllowance(counts, max = Infinity) {
     return k;
   });
 }
+
+// Chapter title strip ("Boblar"): a dark band across the top margin of the page that opens a
+// chapter, the heading centred in it. With a margin under the band height it overlaps the
+// panels' top edge. Same box on screen (SVG) and in export (canvas).
+export const CHAPTER_FILL = '#1d1d28';
+export const CHAPTER_INK = '#f4f1e8';
+export function chapterStrip(text) {
+  const m = PAGE.margin;
+  const h = Math.min(64, Math.max(40, m - 8));
+  const w = PAGE.width - 2 * m;
+  const label = String(text ?? '').toUpperCase();
+  // a long heading gets a smaller font (about 0.7 em per bold capital) so it stays in the band
+  const px = Math.max(12, Math.round(Math.min(h * 0.6, (w - h) / (0.7 * Math.max(1, label.length)))));
+  return { x: m, y: Math.max(0, (m - h) / 2), w, h, px, text: label, fill: CHAPTER_FILL, ink: CHAPTER_INK, font: PAGE_NO_FONT };
+}
