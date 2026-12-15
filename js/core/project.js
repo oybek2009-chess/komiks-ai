@@ -1,4 +1,6 @@
 import { DEFAULTS } from './defaults.js';
+import { isTemplate } from './layout.js';
+import { normalizeSfxList } from './comicmath.js';
 
 const FORMAT = 'komiks-ai/1';
 export const DATA_URL = /^data:image\/[a-z0-9.+-]+;base64,/i;
@@ -22,7 +24,7 @@ export function createProject(name) {
     style: DEFAULTS.styles[0],
     locations: [],
     characters: [],
-    defaultTemplate: 4,
+    defaultTemplate: 'dyn', // DINAMIK: dynamic layouts chosen per page
     panelCountTarget: 8,
     reviewBeforeImages: false,
     pages: [{ id: uid(), template: 4, panels: [] }],
@@ -44,5 +46,21 @@ export function parseProjectFile(text) {
   if (!ok) throw new Error(BAD);
   const images = new Map(Object.entries(data.images));
   for (const v of images.values()) if (typeof v !== 'string' || !DATA_URL.test(v)) throw new Error(BAD);
-  return { project: { ...data.project, id: uid() }, images };
+  const pages = data.project.pages.map(checkPage);
+  const project = { ...data.project, pages, id: uid() };
+  if (project.defaultTemplate !== undefined && project.defaultTemplate !== 'dyn' && !DEFAULTS.templates.includes(project.defaultTemplate)) {
+    project.defaultTemplate = 'dyn';
+  }
+  return { project, images };
+}
+
+// Imported pages: known template, optional black background, clamped SFX overlays.
+function checkPage(pg) {
+  if (!pg || typeof pg !== 'object' || Array.isArray(pg) || !Array.isArray(pg.panels) || !isTemplate(pg.template)) throw new Error(BAD);
+  const page = { ...pg, panels: pg.panels.map((panel) => {
+    if (!panel || typeof panel !== 'object' || Array.isArray(panel)) throw new Error(BAD);
+    return 'sfx' in panel ? { ...panel, sfx: normalizeSfxList(panel.sfx) } : panel;
+  }) };
+  if (page.bg !== 'black') delete page.bg;
+  return page;
 }

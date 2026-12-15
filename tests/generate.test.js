@@ -38,6 +38,7 @@ function env(over = {}) {
     const pr = createProject('T');
     pr.script = 'A story';
     pr.panelCountTarget = 5;
+    pr.defaultTemplate = 4; // legacy grid; the dynamic default has its own tests
     pr.characters = [{ id: 'c1', name: 'Ali', description: 'boy', seed: 77, refImageId: 'ref1' }];
     return pr;
   })();
@@ -262,4 +263,20 @@ test('progress reported at stage start and after each panel', async () => {
   assert.equal(imgs.at(-1).done, 5);
   assert.equal(imgs.at(-1).total, 5);
   assert.equal(imgs.at(-1).provider, 'gemini');
+});
+
+test('dynamic default: pages of 2..6 panels with assigned dynamic templates; image rect is the slot bounding box', async () => {
+  const { pageSlots, isDynamic } = await import('../js/core/layout.js');
+  const e = env();
+  e.project.defaultTemplate = 'dyn';
+  e.project.panelCountTarget = 9;
+  e.providers.forEach((p) => { p.textCalls = []; });
+  const providers = [fake('gemini', { paid: true, n: 9 }), fake('pollinations', { n: 9 })];
+  const { project } = await generateComic(e.project, { ...e.opts, providers });
+  assert.deepEqual(project.pages.map((p) => p.panels.length), [5, 4]);
+  for (const pg of project.pages) assert.ok(isDynamic(pg.template), String(pg.template));
+  assert.notEqual(project.pages[0].template, project.pages[1].template);
+  const call = providers[0].calls[0];
+  const slot = pageSlots(project.pages[0].template)[0];
+  assert.deepEqual(call.opts.rect, slot.box);
 });

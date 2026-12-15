@@ -4,10 +4,11 @@ import {
   buildScriptPrompt, buildSplitPrompt, parsePanels, buildImagePrompt, buildCharacterSheetPrompt,
   buildVisualDescriptionPrompt, parseVisualDescription, needsVisual, parseAutoCharacters,
 } from '../ai/prompts.js';
-import { panelRects } from './layout.js';
+import { pageSlots, paginate, assignTemplate, dynamicVariants, DYNAMIC_COUNTS } from './layout.js';
 import { uid } from './project.js';
 import { DEFAULTS } from './defaults.js';
 
+const DYNAMIC_DEFAULT = 'dyn';
 const NEED_INPUT = "Ssenariy yoki g'oya kiriting";
 const SHEET_RECT = { x: 0, y: 0, w: 1024, h: 1024 };
 const FALLBACK_ORDER = DEFAULTS.order;
@@ -66,10 +67,24 @@ export async function generateComic(project, opts = {}) {
       if (auto.length) project.characters = auto;
       let panels;
       try { panels = parsePanels(value, project); } catch (e) { project.characters = before; throw e; }
-      const size = project.defaultTemplate;
       const pages = [];
-      for (let i = 0; i < panels.length; i += size) {
-        pages.push({ id: uid(), template: size, panels: panels.slice(i, i + size) });
+      if (project.defaultTemplate === DYNAMIC_DEFAULT) {
+        // DINAMIK: ~4 panels a page, each page gets the dynamic layout that fits its direction.
+        let at = 0, prev = null;
+        for (const n of paginate(panels.length)) {
+          const slice = panels.slice(at, at + n);
+          at += n;
+          const template = DYNAMIC_COUNTS.includes(n)
+            ? assignTemplate(slice, dynamicVariants(n), seedFromId(project.id) + pages.length, prev)
+            : 1;
+          prev = typeof template === 'string' ? template : prev;
+          pages.push({ id: uid(), template, panels: slice });
+        }
+      } else {
+        const size = DEFAULTS.templates.includes(project.defaultTemplate) ? project.defaultTemplate : 4;
+        for (let i = 0; i < panels.length; i += size) {
+          pages.push({ id: uid(), template: size, panels: panels.slice(i, i + size) });
+        }
       }
       project.pages = pages;
       await saveProject(project);
@@ -96,8 +111,8 @@ export async function generateComic(project, opts = {}) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       const { page, panel, index } = targets[t];
       try {
-        const rects = panelRects(page.template);
-        const rect = rects[index] ?? rects[rects.length - 1];
+        const slots = pageSlots(page.template);
+        const rect = (slots[index] ?? slots[slots.length - 1]).box; // image fills the slot's bounding box
         const chars = (panel.characterIds ?? []).map((id) => project.characters.find((c) => c.id === id)).filter(Boolean);
         const refs = [];
         for (const c of chars) {

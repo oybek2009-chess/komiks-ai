@@ -147,7 +147,7 @@ const biggest = (slots) => slots.reduce((bi, s, i) => (polygonArea(s.pts) > poly
 
 test('assignTemplate: hero slot goes to the high-emphasis panel', () => {
   for (const n of DYNAMIC_COUNTS) {
-    for (const k of [0, n - 1]) {
+    for (let k = 0; k < n; k++) {
       const panels = Array.from({ length: n }, (_, i) => P(i === 0 ? 'establishing' : 'medium', i === k ? 'high' : 'normal'));
       const id = assignTemplate(panels, dynamicVariants(n), 7);
       const slots = pageSlots(id);
