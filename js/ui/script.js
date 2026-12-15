@@ -24,7 +24,7 @@ export function render(container, ctx) {
     script.oninput = () => { project.script = script.value; save(); updateNext(); };
     count.oninput = () => { if (count.value !== '') { project.panelCountTarget = clampPanelCount(count.value); save(); } };
     count.onchange = () => { project.panelCountTarget = clampPanelCount(count.value); count.value = project.panelCountTarget; save(); };
-    review.onchange = () => { project.reviewBeforeImages = review.checked; save(); };
+    review.onchange = () => { project.reviewBeforeImages = review.checked; save(); updateNext(); };
     lang.onchange = () => { project.language = lang.value; save(); };
 
     ai.onclick = async () => {
@@ -39,12 +39,14 @@ export function render(container, ctx) {
       if (text !== undefined && !save.isDisposed()) { project.script = text; script.value = text; updateNext(); }
     };
 
-    // Next step once a script exists: drawing happens on the Komiks screen.
+    // Next step once a script exists: drawing happens on the Komiks screen
+    // (with review mode on, generation stops after splitting into panels).
+    const ctaText = el('span');
     const draw = el('button', { type: 'button', className: 'primary next-cta', onclick: async () => {
       await save.now();
       requestAutoStart(project.id);
       ctx.navigate('comic', project.id);
-    } }, el('span', { className: 'next-num', textContent: '/ Keyingi qadam' }), el('span', { textContent: ' — Komiksni chizish' }));
+    } }, el('span', { className: 'next-num', textContent: '/ Keyingi qadam' }), ctaText);
     const next = el('div', { className: 'next-step' }, draw,
       el('button', { type: 'button', className: 'link-btn', textContent: "Avval personajlarni qo'shish", onclick: async () => {
         await save.now();
@@ -54,6 +56,7 @@ export function render(container, ctx) {
     function updateNext() {
       const has = !!project.script?.trim();
       next.hidden = !has;
+      ctaText.textContent = project.reviewBeforeImages ? " — Kadrlarga bo'lish" : ' — Komiksni chizish';
       if (has !== hadScript) { hadScript = has; projectChanged(project); }
     }
     updateNext();

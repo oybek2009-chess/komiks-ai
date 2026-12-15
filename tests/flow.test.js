@@ -12,3 +12,15 @@ test('needsDrawing: false without a script or once an image exists', () => {
   assert.equal(needsDrawing(null), false);
   assert.equal(needsDrawing({ script: 's', pages: [{ panels: [{ imageId: 'i' }] }] }), false);
 });
+
+import { reviewState } from '../js/core/uihelpers.js';
+
+const pg = (...imgs) => ({ panels: imgs.map((imageId) => ({ imageId })) });
+test('reviewState: none / review / drawing / done', () => {
+  assert.equal(reviewState({ pages: [] }), 'none');
+  assert.equal(reviewState(null), 'none');
+  assert.equal(reviewState({ reviewBeforeImages: true, pages: [pg(null, null)] }), 'review');
+  assert.equal(reviewState({ reviewBeforeImages: false, pages: [pg(null, null)] }), 'drawing');
+  assert.equal(reviewState({ reviewBeforeImages: true, pages: [pg('a', null)] }), 'drawing');
+  assert.equal(reviewState({ reviewBeforeImages: true, pages: [pg('a'), pg('b')] }), 'done');
+});

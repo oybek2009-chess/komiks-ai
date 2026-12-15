@@ -189,3 +189,18 @@ button.save-btn.is-saved::after { content: none; }
 }
 .link-btn:hover:not(:disabled) { color: var(--accent); }
 .empty-state button.big { margin-top: 6px; }
+
+/* comic: review mode (split, not drawn yet) */
+.review-banner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px;
+  margin: 0 0 16px; padding: 14px 16px; border: 1px solid var(--accent); border-left-width: 4px; background: rgba(212,255,30,.05);
+}
+.review-banner p { margin: 0; flex: 1 1 320px; font: 600 .8rem/1.5 var(--mono); letter-spacing: 0.04em; text-transform: uppercase; }
+.panel .review-text {
+  position: absolute; inset: 0; overflow: auto; padding: 8px 10px 46px; color: #1d1d28;
+  font: 500 .72rem/1.4 var(--font); text-align: left;
+}
+.review-text strong { display: block; font: 700 .65rem/1.2 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: #55554f; margin-bottom: 4px; }
+.review-text p { margin: 0 0 4px; }
+.review-text .line-text { padding-left: 6px; border-left: 2px solid #1d1d28; }
+@media (hover: none) { .panel .review-text { padding-bottom: 46px; } }

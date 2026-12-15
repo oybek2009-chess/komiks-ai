@@ -16,7 +16,11 @@ export function field(label, control) {
 // Loads the project and builds the screen; handles "not found" and debounced autosave.
 // build(root, project, save) -> save() schedules a 500 ms autosave; save.now() persists immediately.
 // root is <section class="screen screen-<variant>"> starting with the <h1> title.
+// The last screen's flushed autosave; the next screen waits for it so it never loads a stale copy
+// (e.g. a checkbox toggled < 500 ms before navigating) and later overwrites the change.
+let lastWrite = Promise.resolve();
 export async function projectScreen(container, ctx, title, build, variant = '') {
+  await lastWrite;
   const project = ctx.projectId ? await getProject(ctx.projectId) : null;
   if (!project) {
     container.replaceChildren(el('section', { className: 'empty-state' },
@@ -44,7 +48,7 @@ export async function projectScreen(container, ctx, title, build, variant = '') 
   const root = el('section', { className: `screen${variant ? ` screen-${variant}` : ''}` }, screenTitle(title));
   container.replaceChildren(root);
   await build(root, project, save);
-  return () => { save.flush(); disposed = true; };
+  return () => { save.flush(); lastWrite = chain; disposed = true; };
 }
 
 // Segmented chip group (buttons with aria-pressed). onPick(value) is called on change.

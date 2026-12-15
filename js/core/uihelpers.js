@@ -85,3 +85,13 @@ export function upsertCharacter(project, character) {
 export function needsDrawing(project) {
   return !!project?.script?.trim() && !coverImageId(project);
 }
+
+// Komiks screen phase: 'none' (no panels), 'review' (review mode, panels split but nothing drawn),
+// 'drawing' (some panels still without an image), 'done' (every panel has an image).
+export function reviewState(project) {
+  const panels = (project?.pages ?? []).flatMap((p) => p.panels ?? []);
+  if (!panels.length) return 'none';
+  const drawn = panels.filter((p) => p.imageId).length;
+  if (drawn === panels.length) return 'done';
+  return !drawn && project.reviewBeforeImages ? 'review' : 'drawing';
+}

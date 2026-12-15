@@ -9,6 +9,7 @@ import { confirmDialog, toast } from './dialogs.js';
 import { downloadPagePNG, downloadPDF, withBusy } from '../export/export.js';
 import { mountBubble, openPanelEditor } from './bubbleEditor.js';
 import { el, chipGroup, projectScreen, takeAutoStart, projectChanged } from './common.js';
+import { reviewState } from '../core/uihelpers.js';
 import { icon, iconButton, busyTarget } from './icons.js';
 
 const STAGES = {
@@ -70,7 +71,21 @@ export async function render(container, ctx) {
       document.body.classList.remove('has-actionbar');
     };
 
-    root.append(status, el('div', { className: 'stage-bg' }, pagesBox),
+    // Review mode (Avval kadrlarni ko'rib chiqish): panels are split but not drawn yet.
+    let reviewing = false;
+    const bannerText = el('p');
+    const drawBtn = el('button', { type: 'button', className: 'primary', textContent: 'Rasmlarni chizish', onclick: () => run('missing') });
+    const banner = el('div', { className: 'review-banner', hidden: true }, bannerText, drawBtn);
+    const speaker = (id) => (id == null ? 'Hikoyachi' : (project.characters ?? []).find((c) => c.id === id)?.name || '(nomsiz)');
+    function reviewText(panel, index) {
+      return el('div', { className: 'review-text' },
+        el('strong', { textContent: `Kadr ${index + 1}` }),
+        el('p', { textContent: panel.description || '—' }),
+        ...(panel.dialogue ?? []).map((d) => el('p', { className: 'line-text' },
+          el('b', { textContent: `${speaker(d.characterId)}: ` }), d.text)));
+    }
+
+    root.append(status, banner, el('div', { className: 'stage-bg' }, pagesBox),
       el('div', { className: 'actionbar' }, big, progress, wrap));
 
     function panelEl(page, panel, rect, index) {
@@ -84,10 +99,13 @@ export async function render(container, ctx) {
         p.append(img);
         imageURL(panel.imageId).then((u) => { if (u && !disposed) img.src = u; });
       } else {
-        p.append(el('div', { className: `empty${panel.status === 'error' ? ' error' : ''}`, textContent: panel.status === 'error' ? (panel.error || 'Xatolik') : `Kadr ${index + 1}` }));
+        p.append(reviewing && panel.status !== 'error'
+          ? reviewText(panel, index)
+          : el('div', { className: `empty${panel.status === 'error' ? ' error' : ''}`, textContent: panel.status === 'error' ? (panel.error || 'Xatolik') : `Kadr ${index + 1}` }));
       }
       if (panel.provider) p.append(el('span', { className: 'badge', textContent: panel.provider }));
-      for (const d of panel.dialogue ?? []) mountBubble(p, d, rect, { isLocked: locked, onChange: () => save() });
+      // while reviewing, the dialogue is listed as text in the frame instead of drawn as bubbles
+      if (!reviewing) for (const d of panel.dialogue ?? []) mountBubble(p, d, rect, { isLocked: locked, onChange: () => save() });
       p.append(el('div', { className: 'pbar' },
         iconButton('redraw', 'Qayta chizish', { className: 'light', disabled: locked(), onclick: () => run('images', [panel.id]) }),
         iconButton('edit', 'Tahrir', { className: 'light', disabled: locked(), onclick: () => openPanelEditor(project, panel, () => { draw(); save(); }) })));
@@ -125,6 +143,11 @@ export async function render(container, ctx) {
 
     function draw() {
       const pages = project.pages.filter((pg) => pg.panels.length);
+      reviewing = reviewState(project) === 'review';
+      banner.hidden = !reviewing;
+      const n = pages.reduce((k, pg) => k + pg.panels.length, 0);
+      bannerText.textContent = `/ Ko'rib chiqish — ${n} ta kadr tayyor. Matn va tavsiflarni tekshiring, kerak bo'lsa tahrirlang, so'ng rasmlarni chizing.`;
+      drawBtn.disabled = locked();
       pagesBox.replaceChildren(...(pages.length
         ? pages.map((pg, i) => pageEl(pg, i + 1))
         : [emptyState()]));
