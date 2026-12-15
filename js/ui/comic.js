@@ -1,6 +1,7 @@
 import { PAGE, pageSlots, pageBackground, isDynamic, dynamicVariants, assignTemplate, DYNAMIC_COUNTS, interiorAnchor } from '../core/layout.js';
 import { confirmPlan, runActions, templateOptions, runSteps, stageLabel, normalizeSfxList, letterStyle } from '../core/comicmath.js';
 import { sfxAllowance } from '../core/pagedeco.js';
+import { pageImageType } from '../core/exportopts.js';
 import { BORDER, DEFAULT_LOOK, measureText } from '../export/render.js';
 import { placeImage, createFraming } from './framing.js';
 import { borderSvg, pageUnderlay, pageOverlay } from './pageDeco.js';
@@ -128,6 +129,7 @@ export async function render(container, ctx) {
     let look = DEFAULT_LOOK; // "Komiks ko'rinishi": set by draw() for this project
     let bg = DEFAULT_LOOK.bg; // the page colour being drawn (borders of the double style use it)
     const framing = createFraming(() => save());
+    let imgLabel = 'PNG';
 
     function panelEl(page, panel, slot, index, caps, limits, allow = Infinity) {
       const rect = slot.box;
@@ -237,9 +239,9 @@ export async function render(container, ctx) {
       if (dyn) options.push(['dyn', 'DINAMIK']);
       const templates = chipGroup(`${n}-sahifa shabloni`, options, current,
         (t) => { page.template = t === 'dyn' ? nextDynamic(page, pages) : t; draw(); save(); }, { small: true, disabled: locked() });
-      const png = el('button', { type: 'button', className: 'icon-pill', disabled: locked() }, icon('download', 18), el('span', { textContent: 'PNG' }));
-      png.setAttribute('aria-label', 'PNG yuklab olish');
-      png.title = 'PNG yuklab olish';
+      const png = el('button', { type: 'button', className: 'icon-pill', disabled: locked() }, icon('download', 18), el('span', { textContent: imgLabel }));
+      png.setAttribute('aria-label', `${imgLabel} yuklab olish`);
+      png.title = `${imgLabel} yuklab olish`;
       png.onclick = () => runExport(busyTarget(png), () => downloadPagePNG(project, n - 1));
       return el('div', { className: 'page-wrap' },
         el('div', { className: 'page-head' }, el('strong', { textContent: `${n}-sahifa` }), templates, png), sheet);
@@ -270,6 +272,7 @@ export async function render(container, ctx) {
       drawBtn.disabled = locked();
       const applied = useComicLook(project); // page size, margins, gutter, angles, colours
       look = applied.look;
+      imgLabel = pageImageType(applied.comic).ext === 'jpg' ? 'JPG' : 'PNG'; // Eksport: page image format
       const caps = applied.caps;
       pagesBox.replaceChildren(...(pages.length
         ? pages.map((pg, i) => pageEl(pg, i + 1, pages, caps))
