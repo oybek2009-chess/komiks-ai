@@ -258,3 +258,9 @@ test('text: an empty Workers AI answer is not accepted, the next route is tried'
   mock(textRoutes({ cf: json({ text: '' }) }));
   assert.equal(await server.generateText('hi', { settings }), 'poll');
 });
+
+test('server: a spent Pollinations balance returned as a 200 reply is quota, never script text', async () => {
+  const { SPENT } = await import('../js/ai/providers/server.js');
+  assert.ok(SPENT.test('This key only spends Quest balance. This request needs about $0.0154 available. [Complete a Quest](<https://enter.pollinations.ai/quests?ref=x>)'));
+  assert.ok(!SPENT.test('Bir kuni Ali tomda yashirin eshik topdi.'));
+});

@@ -4,6 +4,9 @@ import { ProviderError } from '../errors.js';
 
 // Workers AI flux-schnell steps per "Rasm sifati": more steps draw finer detail but use more of the
 // free daily allocation (about 175 / 130 / 105 square images a day).
+// The text Pollinations returns instead of a reply when the key's balance is spent.
+export const SPENT = /only spends Quest balance|Complete a Quest|enter\.pollinations\.ai\/quests/i;
+
 export const CF_STEPS = { fast: 4, balanced: 6, best: 8 };
 import { request, blocked, readJson, readImage } from './http.js';
 import { buildTextBody, parseText, buildImageBody, parseImage } from './gemini.js';
@@ -112,6 +115,8 @@ export default {
         const data = await readJson(await post(settings, '/pollinations/text', body, signal), ID);
         const text = data?.choices?.[0]?.message?.content;
         if (!text) throw blocked(ID, 'no text in response');
+        // a spent Pollinations balance comes back as a 200 "reply": never let it into a script
+        if (SPENT.test(text)) throw new ProviderError(`${ID}: Pollinations balance spent`, { provider: ID, kind: 'quota' });
         return text;
       });
   },
