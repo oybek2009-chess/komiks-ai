@@ -24,6 +24,8 @@ const post = (path, body, { ip, origin = ORIGIN, raw } = {}) =>
 
 beforeEach(() => { calls = []; });
 afterEach(() => { globalThis.fetch = realFetch; });
+const TEXT = { model: 'openai', messages: [{ role: 'user', content: 'hi' }] };
+const TEXT_RAW = JSON.stringify(TEXT);
 
 test('preflight allowed origin', async () => {
   const res = await worker.fetch(new Request('https://w.example/gemini/generate', { method: 'OPTIONS', headers: { Origin: ORIGIN } }), env);
@@ -123,11 +125,11 @@ test('unknown path is 404', async () => {
 test('61st request from one IP within the window gets 429 with Retry-After', async () => {
   mock(() => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
   const ip = '7.7.7.7';
-  for (let i = 0; i < 60; i++) assert.equal((await post('/pollinations/text', { a: 1 }, { ip })).status, 200);
-  const res = await post('/pollinations/text', { a: 1 }, { ip });
+  for (let i = 0; i < 60; i++) assert.equal((await post('/pollinations/text', TEXT, { ip })).status, 200);
+  const res = await post('/pollinations/text', TEXT, { ip });
   assert.equal(res.status, 429);
   assert.ok(Number(res.headers.get('retry-after')) > 0);
-  assert.equal((await post('/pollinations/text', { a: 1 }, { ip: '7.7.7.8' })).status, 200);
+  assert.equal((await post('/pollinations/text', TEXT, { ip: '7.7.7.8' })).status, 200);
 });
 
 test('body over 2 MB gives 413', async () => {
@@ -137,13 +139,17 @@ test('body over 2 MB gives 413', async () => {
   assert.equal(calls.length, 0);
 });
 
-test('request without Origin is allowed and gets no CORS headers', async () => {
+test('POST without Origin is refused with 403 and no CORS headers', async () => {
   mock(() => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
-  const res = await worker.fetch(new Request('https://w.example/pollinations/text', {
-    method: 'POST', headers: { 'CF-Connecting-IP': '5.5.5.5' }, body: '{"a":1}',
-  }), env);
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get('access-control-allow-origin'), null);
+  for (const path of ['/pollinations/text', '/gemini/generate', '/pollinations/image']) {
+    const res = await worker.fetch(new Request(`https://w.example${path}`, {
+      method: 'POST', headers: { 'CF-Connecting-IP': '5.5.5.5' }, body: TEXT_RAW,
+    }), env);
+    assert.equal(res.status, 403);
+    assert.deepEqual(await res.json(), { error: 'origin' });
+    assert.equal(res.headers.get('access-control-allow-origin'), null);
+  }
+  assert.equal(calls.length, 0);
 });
 
 test('CORS headers (incl. Expose-Headers) are present on a 4xx response', async () => {
@@ -198,7 +204,7 @@ test('image prompt over 4000 chars gives 400', async () => {
 test('trailing slash in ALLOWED_ORIGINS is ignored', async () => {
   mock(() => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
   const res = await worker.fetch(new Request('https://w.example/pollinations/text', {
-    method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': '5.5.5.6' }, body: '{"a":1}',
+    method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': '5.5.5.6' }, body: TEXT_RAW,
   }), { ALLOWED_ORIGINS: `${ORIGIN}/` });
   assert.equal(res.status, 200);
 });
@@ -236,7 +242,7 @@ test('without token the anonymous hosts are used and no Authorization is sent', 
   mock((url) => (url.includes('/image/') || url.includes('/prompt/')
     ? new Response(new Uint8Array([1]), { status: 200, headers: { 'content-type': 'image/png' } })
     : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })));
-  await postEnv(env, '/pollinations/text', { a: 1 });
+  await postEnv(env, '/pollinations/text', TEXT);
   await postEnv(env, '/pollinations/image', { prompt: 'cat', width: 512, height: 512 });
   assert.equal(calls[0].url, 'https://text.pollinations.ai/openai');
   assert.ok(calls[1].url.startsWith('https://image.pollinations.ai/prompt/cat?'));
@@ -315,5 +321,86 @@ test('token image: upstream error or missing image gives 502 with status, no tok
     assert.equal(body.error, 'upstream');
     assert.equal(body.status, status);
     assert.ok(!text.includes('POLL-TOKEN-ABC'));
+  }
+});
+
+test('pollinations text: upstream body rebuilt from known fields only', async () => {
+  mock(() => new Response('{"choices":[]}', { status: 200, headers: { 'content-type': 'application/json' } }));
+  await post('/pollinations/text', {
+    model: 'openai/gpt-5.4-nano', messages: [{ role: 'user', content: 'hi', name: 'x', tool_calls: [1] }],
+    response_format: { type: 'json_object', schema: {} }, max_tokens: 99999, tools: [{}], stream: true, seed: 1,
+  });
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    model: 'openai/gpt-5.4-nano', messages: [{ role: 'user', content: 'hi' }], response_format: { type: 'json_object' }, max_tokens: 4000,
+  });
+  await post('/pollinations/text', { model: 'gpt-5-pro-expensive', messages: [{ role: 'user', content: 'hi' }], response_format: { type: 'text' } });
+  assert.deepEqual(JSON.parse(calls[1].init.body), { model: 'openai/gpt-5.4-nano', messages: [{ role: 'user', content: 'hi' }] });
+});
+
+test('pollinations text: bad or oversized messages give 400 without an upstream call', async () => {
+  mock(() => { throw new Error('no fetch'); });
+  const msg = (content) => ({ role: 'user', content });
+  for (const body of [
+    {}, { messages: [] }, { messages: 'hi' }, { messages: [msg(5)] }, { messages: [{ role: 'tool', content: 'x' }] },
+    { messages: Array.from({ length: 21 }, () => msg('a')) },
+    { messages: [msg('a'.repeat(15000)), msg('b'.repeat(5001))] },
+  ]) {
+    const res = await post('/pollinations/text', body);
+    assert.equal(res.status, 400, JSON.stringify(body).slice(0, 60));
+  }
+  assert.equal(calls.length, 0);
+  mock(() => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
+  assert.equal((await post('/pollinations/text', { messages: Array.from({ length: 20 }, () => msg('a'.repeat(1000))) })).status, 200);
+});
+
+test('gemini: body keeps text/image parts and the app generation config; strips tools and overrides', async () => {
+  mock(() => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
+  const image = {
+    contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: 'QUJD' } }, { text: 'draw' }] }],
+    generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '3:4' } },
+  };
+  await post('/gemini/generate', { model: 'gemini-2.5-flash-image', body: image });
+  assert.deepEqual(JSON.parse(calls[0].init.body), image);
+  const text = { contents: [{ role: 'user', parts: [{ text: 'hi' }] }], generationConfig: { responseMimeType: 'application/json', temperature: 1 } };
+  await post('/gemini/generate', { model: 'gemini-3.5-flash', body: text });
+  assert.deepEqual(JSON.parse(calls[1].init.body), text);
+  await post('/gemini/generate', { model: 'gemini-3.5-flash', body: {
+    ...text,
+    tools: [{ googleSearch: {} }], toolConfig: {}, cachedContent: 'cachedContents/x', safetySettings: [{}],
+    systemInstruction: { parts: [{ text: 'be nice' }, { fileData: { fileUri: 'gs://x' } }] },
+    generationConfig: { candidateCount: 8, maxOutputTokens: 100000, responseMimeType: 'text/x-evil' },
+  } });
+  assert.deepEqual(JSON.parse(calls[2].init.body), {
+    contents: text.contents,
+    systemInstruction: { parts: [{ text: 'be nice' }] },
+    generationConfig: { candidateCount: 1, maxOutputTokens: 8192 },
+  });
+});
+
+test('gemini: non-text/non-image parts give 400 body', async () => {
+  mock(() => { throw new Error('no fetch'); });
+  for (const body of [
+    { contents: [{ parts: [{ fileData: { fileUri: 'gs://x' } }] }] },
+    { contents: [{ parts: [{ inlineData: { mimeType: 'application/pdf', data: 'x' } }] }] },
+    { contents: 'x' }, { contents: [{ parts: 'x' }] }, [],
+  ]) {
+    const res = await post('/gemini/generate', { model: 'gemini-2.5-flash', body });
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'body' });
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('token image: only allow-listed models reach the generations endpoint', async () => {
+  const png = [0x89, 0x50, 0x4e, 0x47, 1];
+  for (const [model, sent] of [
+    ['tongyi-mai/z-image-turbo', 'tongyi-mai/z-image-turbo'],
+    ['black-forest-labs/flux.1-schnell', 'black-forest-labs/flux.1-schnell'],
+    ['openai/gpt-image-1', 'black-forest-labs/flux.1-schnell'],
+    ['flux-pro', 'black-forest-labs/flux.1-schnell'],
+  ]) {
+    mock(() => genJson({ data: [{ b64_json: b64(png) }] }));
+    await postEnv(withToken, '/pollinations/image', { prompt: 'cat', width: 512, height: 512, model });
+    assert.equal(JSON.parse(calls[0].init.body).model, sent, model);
   }
 });
