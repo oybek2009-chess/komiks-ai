@@ -285,7 +285,26 @@ const lookOf = (c) => sanitizeScene(characterLook(c)).replace(/[.\s]+$/, '');
 const styleDetails = (extras) => (extras?.style ? [`Style details: ${extras.style}.`] : []);
 const avoidWords = (extras) => (extras?.avoid ? [`Avoid: ${extras.avoid}.`] : []);
 
-export function buildImagePrompt(panel, project, extras) {
+// "O'zgartirib qayta chizish": the user's own words for one redraw, e.g. "endi yomg'ir yog'sin".
+// One line, lettering clauses dropped (sanitizeScene), no quotes or brackets (FLUX paints quoted
+// words as lettering; an apostrophe inside a word stays), at most CHANGE_MAX characters.
+export const CHANGE_MAX = 200;
+export function cleanChange(text) {
+  if (typeof text !== 'string') return '';
+  const plain = text.replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/[‘’ʻʼ`]/g, "'")
+    .replace(/["“”„«»<>{}[\]\\/|]/g, ' ')
+    .replace(/'(?!\p{L})|(?<!\p{L})'/gu, ' '); // quote marks go, the quoted words stay
+  return sanitizeScene(plain)
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, CHANGE_MAX)
+    .trim()
+    .replace(/[.\s]+$/, '');
+}
+
+// change (optional): the user's words for this one redraw, added as "Change: ...".
+export function buildImagePrompt(panel, project, extras, change) {
   const chars = (panel.characterIds ?? [])
     .map((id) => (project.characters ?? []).find((x) => x.id === id)).filter(Boolean);
   const parts = [WORDLESS, `Style: ${stylePrompt(project.style)}.`, ...styleDetails(extras), DETAIL, ONE_PICTURE];
@@ -301,6 +320,8 @@ export function buildImagePrompt(panel, project, extras) {
   if (loc) parts.push(`Location: ${sanitizeScene(`${loc.name}${loc.description ? ' - ' + loc.description : ''}`)}.`);
   // Camera direction from the split step (legacy panels without a shot are unchanged).
   if (shotPrompt(panel.shot)) parts.push(shotPrompt(panel.shot), DYNAMIC);
+  const wanted = cleanChange(change);
+  if (wanted) parts.push(`Change: ${wanted}.`);
   parts.push('Leave clear empty space in the upper part of the frame.');
   if (chars.length) parts.push('Keep characters visually consistent.');
   parts.push(ONLY_PROPS);

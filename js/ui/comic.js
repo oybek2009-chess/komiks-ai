@@ -20,6 +20,8 @@ import { mountBubble, mountConnectors, mountSfx, openPanelEditor, closePanelEdit
 import { el, chipGroup, projectScreen, takeAutoStart, projectChanged, subline, trackWrite, reducedMotion } from './common.js';
 import { reviewState } from '../core/uihelpers.js';
 import { icon, iconButton, busyTarget } from './icons.js';
+import { createEditor } from './comicEdit.js';
+import { openPanelMenu, openChangeDialog, closePanelMenu } from './panelMenu.js';
 
 const TITLES = {
   all: 'Butun komiksni yaratish?',
@@ -76,6 +78,8 @@ export async function render(container, ctx) {
       document.removeEventListener('pointerdown', onDocDown);
       document.removeEventListener('keydown', onKey);
       document.body.classList.remove('has-actionbar');
+      editor.dispose();
+      closePanelMenu();
     };
 
     // Review mode (Avval kadrlarni ko'rib chiqish): panels are split but not drawn yet.
@@ -121,14 +125,18 @@ export async function render(container, ctx) {
       if (!pageSet.hidden) drawPageSet();
     };
 
-    root.append(status, banner, el('div', { className: 'page-set-wrap' }, pageBtn, pageSet), el('div', { className: 'stage-bg' }, pagesBox),
+    // Undo/redo, page tools and panel moves (comicEdit.js); every edit goes through editor.commit()
+    const editor = createEditor({ project, save, isLocked: locked, redraw: () => draw() });
+    editor.buttons.setAttribute('aria-label', 'Tahrir tarixi');
+
+    root.append(status, banner, el('div', { className: 'page-set-wrap' }, editor.buttons, pageBtn, pageSet), el('div', { className: 'stage-bg' }, pagesBox),
       el('div', { className: 'actionbar' }, big, progress, wrap));
 
     const pct = (v, total) => `${(v / total) * 100}%`;
 
     let look = DEFAULT_LOOK; // "Komiks ko'rinishi": set by draw() for this project
     let bg = DEFAULT_LOOK.bg; // the page colour being drawn (borders of the double style use it)
-    const framing = createFraming(() => save());
+    const framing = createFraming(() => editor.commit());
     let imgLabel = 'PNG';
 
     function panelEl(page, panel, slot, index, caps, limits, allow = Infinity) {
@@ -173,16 +181,19 @@ export async function render(container, ctx) {
         const style = letterStyle(look);
         const redraw = mountConnectors(talk, panel, rect, style);
         const constrain = (d) => fitBubbleBox(d, rect, limits.region, measureText, { upper: caps, style });
-        for (const d of panel.dialogue ?? []) mountBubble(talk, d, rect, { isLocked: locked, onChange: () => save(), onMove: redraw, upper: caps, style, constrain });
+        const R = limits.region; // bubbles snap to the edges of the panel's lettering area
+        const snap = { xs: [(R.x - rect.x) / rect.w, (R.x + R.w - rect.x) / rect.w], ys: [(R.y - rect.y) / rect.h, (R.y + R.h - rect.y) / rect.h] };
+        for (const d of panel.dialogue ?? []) mountBubble(talk, d, rect, { isLocked: locked, onChange: () => editor.commit(), onMove: redraw, upper: caps, style, constrain, snap });
         if (sfx.length && look.sfx) {
           panel.sfx = sfx;
-          for (const s of sfx.slice(0, allow)) mountSfx(p, s, rect, { isLocked: locked, onChange: () => save(), constrain: (v) => fitSfx(v, rect, limits.sfxRegion), look });
+          for (const s of sfx.slice(0, allow)) mountSfx(p, s, rect, { isLocked: locked, onChange: () => editor.commit(), constrain: (v) => fitSfx(v, rect, limits.sfxRegion), look, snap: { xs: [0, 1], ys: [0, 1] } });
         }
       }
       const pbar = el('div', { className: 'pbar' },
         iconButton('redraw', 'Qayta chizish', { className: 'light', disabled: locked(), onclick: () => run('images', [panel.id]) }),
-        iconButton('edit', 'Tahrir', { className: 'light', disabled: locked(), onclick: () => openPanelEditor(project, panel, () => { draw(); save(); }) }),
-        ...(img ? [iconButton('frame', 'Rasmni joylash', { className: 'light', disabled: locked(), onclick: () => framing.open(p, host, img, panel, rect) })] : []));
+        iconButton('edit', 'Tahrir', { className: 'light', disabled: locked(), onclick: () => openPanelEditor(project, panel, () => { editor.commit(); draw(); }) }),
+        ...(img ? [iconButton('frame', 'Rasmni joylash', { className: 'light', disabled: locked(), onclick: () => framing.open(p, host, img, panel, rect) })] : []),
+        panelMenuButton(panel));
       if (poly) {
         // the bounding box overlaps neighbours: anchor the tools at a point inside the polygon
         const [ax, ay] = interiorAnchor(slot.pts);
@@ -205,7 +216,7 @@ export async function render(container, ctx) {
       return assignTemplate(page.panels, variants, idx + 1, isDynamic(prev) ? prev : null);
     }
 
-    function pageEl(page, n, pages, caps) {
+    function pageEl(page, n, index, caps) {
       const slots = pageSlots(page.template);
       const sheet = el('div', { className: 'page' });
       bg = pageBackground(page, look.bg);
@@ -238,13 +249,37 @@ export async function render(container, ctx) {
       const options = templateOptions(page.panels.length, page.template).map((t) => [t, String(t)]);
       if (dyn) options.push(['dyn', 'DINAMIK']);
       const templates = chipGroup(`${n}-sahifa shabloni`, options, current,
-        (t) => { page.template = t === 'dyn' ? nextDynamic(page, pages) : t; draw(); save(); }, { small: true, disabled: locked() });
+        (t) => { page.template = t === 'dyn' ? nextDynamic(page, project.pages) : t; editor.commit(); draw(); }, { small: true, disabled: locked() });
       const png = el('button', { type: 'button', className: 'icon-pill', disabled: locked() }, icon('download', 18), el('span', { textContent: imgLabel }));
       png.setAttribute('aria-label', `${imgLabel} yuklab olish`);
       png.title = `${imgLabel} yuklab olish`;
       png.onclick = () => runExport(busyTarget(png), () => downloadPagePNG(project, n - 1));
       return el('div', { className: 'page-wrap' },
-        el('div', { className: 'page-head' }, el('strong', { textContent: `${n}-sahifa` }), templates, png), sheet);
+        el('div', { className: 'page-head' }, el('strong', { textContent: `${n}-sahifa` }), templates, png, editor.pageTools(index)), sheet);
+    }
+
+    // "Kadr amallari": move the panel to another page or place, or redraw it with your own words.
+    function panelMenuButton(panel) {
+      const btn = iconButton('more', 'Kadr amallari', { className: 'light', disabled: locked() });
+      btn.setAttribute('aria-haspopup', 'menu');
+      btn.onclick = () => {
+        const m = editor.panelMoves(panel.id);
+        openPanelMenu(btn, [
+          { label: 'Oldingi sahifaga', disabled: !m.prevPage, run: () => editor.setPages(m.prevPage) },
+          { label: 'Keyingi sahifaga', disabled: !m.nextPage, run: () => editor.setPages(m.nextPage) },
+          { label: 'Tartibda oldinga', disabled: !m.earlier, run: () => editor.setPages(m.earlier) },
+          { label: 'Tartibda keyinga', disabled: !m.later, run: () => editor.setPages(m.later) },
+          { label: "O'zgartirib qayta chizish", run: () => openChangeDialog((text) => run('images', [panel.id], { [panel.id]: text })) },
+        ]);
+      };
+      return btn;
+    }
+
+    // A page left without panels (added, or emptied by moves): kept in place, never exported.
+    function emptyPageEl(index) {
+      return el('div', { className: 'page-wrap page-empty' },
+        el('div', { className: 'page-head' }, el('strong', { textContent: "Bo'sh sahifa" }), editor.pageTools(index)),
+        el('p', { className: 'page-empty-note', textContent: "Kadr amallari menyusidagi \"Oldingi sahifaga\" / \"Keyingi sahifaga\" bilan bu yerga kadr o'tkazing." }));
     }
 
     // No panels yet: point at the next step (draw from the script, or write one first).
@@ -274,14 +309,18 @@ export async function render(container, ctx) {
       look = applied.look;
       imgLabel = pageImageType(applied.comic).ext === 'jpg' ? 'JPG' : 'PNG'; // Eksport: page image format
       const caps = applied.caps;
+      // n counts the pages with panels (their number and the export's page index); an empty page
+      // added in the editor is shown in its place but never exported
+      let n2 = 0;
       pagesBox.replaceChildren(...(pages.length
-        ? pages.map((pg, i) => pageEl(pg, i + 1, pages, caps))
+        ? project.pages.map((pg, i) => (pg.panels.length ? pageEl(pg, ++n2, i, caps) : emptyPageEl(i)))
         : [emptyState()]));
       const list = runActions(project);
       actions.replaceChildren(...list.map((a) =>
         el('button', { type: 'button', textContent: a.label, disabled: locked(), onclick: () => { setMenu(false); run(a.mode); } })));
       big.disabled = locked();
       pdf.disabled = locked() || !pages.length;
+      editor.baseline();
     }
 
     let steps = [];
@@ -304,7 +343,8 @@ export async function render(container, ctx) {
       draw();
     }
 
-    async function run(mode, panelIds) {
+    // changes (optional): panel id -> the user's words for that redraw (O'zgartirib qayta chizish)
+    async function run(mode, panelIds, changes) {
       if (locked()) return;
       const settings = loadSettings();
       if (!panelIds) {
@@ -329,7 +369,7 @@ export async function render(container, ctx) {
         // tracked: an abort on navigation still saves once, and the next screen must load after it
         const { failed } = await trackWrite(generateComic(project, {
           settings, providers: PROVIDERS, saveImage, loadImage: getImage, saveProject,
-          confirmPaid: confirmPaidFor(settings), confirmConsent: confirmPuter, onProgress, signal: abort.signal, mode, panelIds,
+          confirmPaid: confirmPaidFor(settings), confirmConsent: confirmPuter, onProgress, signal: abort.signal, mode, panelIds, changes,
         }));
         if (disposed) return;
         if (failed) toast(`${failed} ta rasm chizilmadi`, 'error');
@@ -343,7 +383,7 @@ export async function render(container, ctx) {
       } finally {
         abort = null;
         sweepOrphanImagesSoon(); // redrawn panels leave their old images behind
-        if (!disposed) { progress.hidden = true; big.hidden = false; draw(); projectChanged(project); }
+        if (!disposed) { progress.hidden = true; big.hidden = false; draw(); editor.reset(); projectChanged(project); }
       }
     }
 

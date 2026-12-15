@@ -1,11 +1,13 @@
 import {
-  bubbleLayout, moveBox, resizeBox, toFraction, defaultBubbleBox, INK, STROKE,
+  bubbleLayout, moveBox, resizeBox, defaultBubbleBox, INK, STROKE,
   connectorLayout, linkedPairs, sfxLayout, moveSfx, resizeSfx, placeSfx, clampSfx, SFX_MAX,
-  dragIntent, LONG_PRESS_MS, DEFAULT_BUBBLE_STYLE, connectorStroke, SHADOW_FILL,
+  DEFAULT_BUBBLE_STYLE, connectorStroke, SHADOW_FILL,
 } from '../core/comicmath.js';
+import { snapBox, canRotate } from '../core/overlaygeom.js';
 import { measureText, sfxOptions, DEFAULT_LOOK } from '../export/render.js';
 import { el } from './common.js';
 import { iconButton } from './icons.js';
+import { trackDrag, rotateHandle } from './overlayDrag.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const svgEl = (tag, attrs) => {
@@ -46,70 +48,39 @@ export function bubbleSvg(layout) {
   return svg;
 }
 
-// Pointer drag of an overlay inside panelEl. The box itself waits for dragIntent (6px with a
-// mouse; a 300ms hold on touch, so a swipe still scrolls the page); a resize handle starts at once.
-// apply(start, fx, fy) gets the drag delta as panel fractions; onDone() runs after a real drag.
-function trackDrag(e, panelEl, isLocked, snapshot, immediate, apply, onDone) {
-  if (isLocked() || e.button > 0) return;
-  e.stopPropagation();
-  const touch = e.pointerType === 'touch';
-  if (!touch || immediate) e.preventDefault();
-  const target = e.currentTarget;
-  const sx = e.clientX, sy = e.clientY, t0 = performance.now();
-  let active = false, start = null, pw = 1, ph = 1, finished = false;
-  try { target.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
-  const begin = () => {
-    active = true;
-    pw = panelEl.clientWidth; ph = panelEl.clientHeight;
-    start = snapshot();
-    target.classList.add('dragging');
-  };
-  const timer = immediate ? 0 : setTimeout(() => { if (!finished) begin(); }, LONG_PRESS_MS);
-  if (immediate) begin();
-  const noScroll = (ev) => { if (active && ev.cancelable) ev.preventDefault(); };
-  const move = (ev) => {
-    if (!active) {
-      const intent = dragIntent({ dx: ev.clientX - sx, dy: ev.clientY - sy, ms: performance.now() - t0, touch });
-      if (intent === 'scroll') { finish(); return; }
-      if (intent === 'wait') return;
-      begin();
-    }
-    apply(start, toFraction(ev.clientX - sx, pw), toFraction(ev.clientY - sy, ph));
-  };
-  const EVENTS = ['pointerup', 'pointercancel', 'lostpointercapture'];
-  function finish() {
-    if (finished) return;
-    finished = true;
-    clearTimeout(timer);
-    target.removeEventListener('pointermove', move);
-    target.removeEventListener('touchmove', noScroll);
-    for (const k of EVENTS) target.removeEventListener(k, finish);
-    target.classList.remove('dragging');
-    if (active) onDone();
-  }
-  target.addEventListener('pointermove', move);
-  target.addEventListener('touchmove', noScroll, { passive: false });
-  for (const k of EVENTS) target.addEventListener(k, finish);
-}
-
 // Draggable, resizable bubble over a panel. Box values are fractions of the panel (0..1).
 // panelEl: the positioned panel element; rect: page-pixel size of the panel.
 // constrain(d) -> box keeps it inside the panel polygon (panelfit.js).
-export function mountBubble(panelEl, d, rect, { isLocked, onChange, onMove = () => {}, upper = false, style, constrain = () => ({}) }) {
+// snap: { xs, ys } edge lines (fractions) a dragged edge snaps to within SNAP_PX.
+// Captions and narration also get a rotate handle (d.rot, drawn the same by render.js).
+export function mountBubble(panelEl, d, rect, { isLocked, onChange, onMove = () => {}, upper = false, style, constrain = () => ({}), snap = null }) {
   const box = el('div', { className: 'bubble' });
   const handle = el('div', { className: 'bubble-handle', title: "O'lchamini o'zgartirish" });
   box.append(handle);
 
   function draw() {
-    Object.assign(box.style, { left: `${d.x * 100}%`, top: `${d.y * 100}%`, width: `${d.w * 100}%`, height: `${d.h * 100}%` });
+    const layout = bubbleLayout(d, rect.w, rect.h, measureText, { upper, style });
+    Object.assign(box.style, {
+      left: `${d.x * 100}%`, top: `${d.y * 100}%`, width: `${d.w * 100}%`, height: `${d.h * 100}%`,
+      transform: layout.rot ? `rotate(${layout.rot}deg)` : '',
+    });
     box.firstChild?.tagName === 'svg' && box.firstChild.remove();
-    box.prepend(bubbleSvg(bubbleLayout(d, rect.w, rect.h, measureText, { upper, style })));
+    box.prepend(bubbleSvg(layout));
   }
 
-  const track = (e, apply, immediate) => trackDrag(e, panelEl, isLocked, () => ({ ...d }), immediate,
-    (start, fx, fy) => { Object.assign(d, apply(start, fx, fy)); Object.assign(d, constrain(d)); draw(); onMove(); }, onChange);
+  const track = (e, apply, resize) => trackDrag(e, panelEl, isLocked, () => ({ ...d }), resize,
+    (start, fx, fy, t) => {
+      Object.assign(d, apply(start, fx, fy));
+      if (snap) Object.assign(d, snapBox(d, { ...snap, ...t, resize }));
+      Object.assign(d, constrain(d));
+      draw(); onMove();
+    }, onChange);
   box.addEventListener('pointerdown', (e) => track(e, moveBox, false));
   handle.addEventListener('pointerdown', (e) => track(e, resizeBox, true));
+  if (canRotate(d)) {
+    box.classList.add('can-rotate');
+    box.append(rotateHandle(box, { isLocked, getRot: () => d.rot ?? 0, setRot: (v) => { if (v) d.rot = v; else delete d.rot; draw(); }, onDone: onChange }));
+  }
   draw();
   panelEl.append(box);
   return box;
@@ -152,7 +123,8 @@ export function sfxSvg(l) {
 
 // Draggable, resizable sound effect; may stick out of the panel a little.
 // constrain(s) -> s keeps it inside the page and the panel's allowed overflow.
-export function mountSfx(panelEl, s, rect, { isLocked, onChange, constrain = (v) => v, look = {} }) {
+// snap: { xs, ys } as for bubbles; with SFX rotation on (look.sfxRotate) a rotate handle turns it.
+export function mountSfx(panelEl, s, rect, { isLocked, onChange, constrain = (v) => v, look = {}, snap = null }) {
   const box = el('div', { className: 'sfx' });
   box.setAttribute('aria-label', `Ovoz effekti: ${s.text}`);
   const handle = el('div', { className: 'bubble-handle', title: "O'lchamini o'zgartirish" });
@@ -162,10 +134,18 @@ export function mountSfx(panelEl, s, rect, { isLocked, onChange, constrain = (v)
     box.firstChild?.tagName === 'svg' && box.firstChild.remove();
     box.prepend(sfxSvg(sfxLayout(s, rect.w, rect.h, measureText, sfxOptions({ ...DEFAULT_LOOK, ...look }))));
   }
-  const track = (e, apply, immediate) => trackDrag(e, panelEl, isLocked, () => ({ ...s }), immediate,
-    (start, fx, fy) => { Object.assign(s, constrain({ ...apply(start, fx, fy), manual: true })); draw(); }, onChange);
+  const track = (e, apply, resize) => trackDrag(e, panelEl, isLocked, () => ({ ...s }), resize,
+    (start, fx, fy, t) => {
+      const next = apply(start, fx, fy);
+      Object.assign(s, constrain({ ...(snap ? snapBox(next, { ...snap, ...t, resize }) : next), manual: true }));
+      draw();
+    }, onChange);
   box.addEventListener('pointerdown', (e) => track(e, moveSfx, false));
   handle.addEventListener('pointerdown', (e) => track(e, resizeSfx, true));
+  if (look.sfxRotate !== false) {
+    box.classList.add('can-rotate');
+    box.append(rotateHandle(box, { isLocked, getRot: () => s.rot ?? 0, setRot: (v) => { Object.assign(s, constrain({ ...s, rot: v, manual: true })); draw(); }, onDone: onChange }));
+  }
   draw();
   panelEl.append(box);
   return box;

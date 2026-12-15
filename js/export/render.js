@@ -54,6 +54,12 @@ function polyPath(ctx, pts) {
 export function drawBubble(ctx, b) {
   ctx.save();
   ctx.translate(b.x, b.y);
+  if (b.rot) {
+    // a turned caption: rotated around its box centre (the screen's CSS rotate does the same)
+    ctx.translate(b.w / 2, b.h / 2);
+    ctx.rotate((b.rot * Math.PI) / 180);
+    ctx.translate(-b.w / 2, -b.h / 2);
+  }
   ctx.beginPath();
   ctx.rect(0, 0, b.w + (b.shadow ?? 0), b.h + (b.shadow ?? 0));
   ctx.clip();

@@ -1,0 +1,22 @@
+/* ---------- comic editor: undo bar, page tools, panel menu, rotate handle ---------- */
+.undo-bar { display: inline-flex; gap: 6px; margin-right: 8px; vertical-align: middle; }
+.undo-bar .icon-btn { width: 36px; height: 36px; }
+.page-tools { display: flex; gap: 4px; }
+.page-tools .icon-btn { width: 34px; height: 34px; }
+.page-tools .icon-btn .icon { width: 17px; height: 17px; }
+.page-empty-note {
+  margin: 0; padding: 28px 16px; border: 1px dashed var(--line); color: var(--muted);
+  font: .85rem/1.5 var(--mono); text-align: center;
+}
+.menu.panel-menu { position: fixed; right: auto; bottom: auto; min-width: 230px; }
+.rot-handle {
+  position: absolute; left: 50%; top: -6px; width: 12px; height: 12px; margin-left: -6px; z-index: 1;
+  border-radius: 50%; background: var(--accent); border: 1px solid #000; cursor: grab;
+  touch-action: none; opacity: 0; transition: opacity var(--ease);
+}
+.bubble:hover .rot-handle, .sfx:hover .rot-handle, .dragging .rot-handle { opacity: 1; }
+.bubble.can-rotate, .sfx.can-rotate { transform-origin: 50% 50%; }
+@media (hover: none) {
+  .rot-handle { opacity: 1; width: 24px; height: 24px; margin-left: -12px; top: -10px; }
+}
+.panel.framing .rot-handle { display: none; }

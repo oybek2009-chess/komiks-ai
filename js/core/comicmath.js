@@ -1,5 +1,6 @@
 import { DEFAULTS } from './defaults.js';
 import { INK } from './lettering.js';
+import { ROT_MAX } from './overlaygeom.js';
 
 // Bubble and caption geometry lives in lettering.js; re-exported here for existing importers.
 export {
@@ -164,7 +165,7 @@ export function clampSfx(s) {
   const y = Math.min(1 + SFX_OVER - h, Math.max(-SFX_OVER, num(s.y, 1 - h)));
   return {
     text, x, y, w, h,
-    rot: clampRotation(s.rot),
+    rot: clampRotation(s.rot, s.manual === true ? ROT_MAX : 12), // turned by hand: up to ROT_MAX
     skew: clampRotation(s.skew, 10),
     color: SFX_COLORS.includes(s.color) ? s.color : SFX_COLORS[0],
     ...(s.manual === true ? { manual: true } : {}), // placed by the user: auto-layout leaves it

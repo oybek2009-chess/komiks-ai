@@ -59,6 +59,7 @@ export async function generateComic(project, opts = {}) {
   const {
     settings = {}, providers = PROVIDERS, saveImage, loadImage, saveProject,
     confirmPaid = async () => true, confirmConsent, onProgress = () => {}, signal, mode = 'all', panelIds, sleep,
+    changes = {}, // panel id -> the user's words for this redraw (O'zgartirib qayta chizish)
   } = opts;
   const list = Array.isArray(providers) ? providers : Object.values(providers);
   const order = settings.order ?? FALLBACK_ORDER;
@@ -159,7 +160,7 @@ export async function generateComic(project, opts = {}) {
         // "Seed'ni qulflash": the seed follows the panel's place, so a regenerated comic repeats it
         const own = locked ? (seedFromId(project.id) + targets[t].seq * 7919) % 2147483647 : seedFromId(panel.id);
         const seed = chars.find((c) => c.seed != null)?.seed ?? own;
-        const prompt = buildImagePrompt(panel, project, extras);
+        const prompt = buildImagePrompt(panel, project, extras, changes?.[panel.id]);
         let attempt = 0;
         let out;
         for (;;) {

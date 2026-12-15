@@ -4,6 +4,7 @@
 // width, shadow, caption font/size/style/italic/border) arrive in `style`; with the defaults
 // every bubble is drawn exactly as before.
 import { fitText } from './bubbles.js';
+import { canRotate, clampRot } from './overlaygeom.js';
 
 export const FONT_FAMILY = 'system-ui, "Segoe UI", Arial, sans-serif';
 export const BUBBLE_FONT_WEIGHT = 700;
@@ -182,6 +183,9 @@ export function bubbleLayout(d, panelW, panelH, measure, { upper = false, style 
   // caption style "none": the text alone, outlined in the caption colour so it reads on the picture
   if (d.kind === 'caption' && st.captionStyle === 'none') out.halo = { color: st.captionFill, width: Math.max(3, fit.fontPx * 0.2) };
   if (st.shadow && shapes.length) out.shadow = BUBBLE_SHADOW;
+  // a caption or narration box turned with its rotate handle (degrees, around the box centre)
+  const rot = canRotate(d) ? Math.round(clampRot(Number(d.rot))) : 0;
+  if (rot) out.rot = rot;
   return out;
 }
 
