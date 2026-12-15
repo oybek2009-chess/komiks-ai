@@ -47,9 +47,9 @@ export async function cfImage(body, env, cors) {
 }
 
 // Image check: the app sends a JPEG (<= 512 px, base64, optional data: prefix) and a YES/NO
-// question. Workers AI llava takes { image: number[] (bytes 0..255), prompt, max_tokens } and
-// answers { description }.
-export const CF_CHECK_MODEL = '@cf/llava-hf/llava-1.5-7b-hf';
+// question. llava was deprecated on 2026-11-20; Llama 4 Scout takes chat messages with the image
+// as a data: URL and answers { response }.
+export const CF_CHECK_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct';
 const CHECK_MAX_BYTES = 300 * 1024;
 const QUESTION_MAX = 1000;
 const ANSWER_MAX = 1000;
@@ -66,11 +66,20 @@ export async function cfCheck(body, env, cors) {
   if (!question || question.length > QUESTION_MAX) return json({ error: 'question' }, 400, cors);
   let out;
   try {
-    out = await env.AI.run(CF_CHECK_MODEL, { image: [...bytes], prompt: question, max_tokens: 64 });
+    out = await env.AI.run(CF_CHECK_MODEL, {
+      messages: [{ role: 'user', content: [
+        { type: 'text', text: question },
+        { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${raw}` } },
+      ] }],
+      max_tokens: 64,
+    });
   } catch (e) {
     return aiError(e, cors);
   }
-  const answer = typeof out?.description === 'string' ? out.description.trim().slice(0, ANSWER_MAX) : '';
+  // the model may hand back a bare number ("2") already parsed
+  const r = out?.response ?? out?.description;
+  const text = typeof r === 'number' ? String(r) : r;
+  const answer = typeof text === 'string' ? text.trim().slice(0, ANSWER_MAX) : '';
   if (!answer) return json({ error: 'upstream' }, 502, cors);
   return json({ answer }, 200, cors);
 }

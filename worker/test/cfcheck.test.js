@@ -17,15 +17,18 @@ const post = (e, body, { origin = ORIGIN, raw } = {}) => worker.fetch(new Reques
   body: raw ?? JSON.stringify(body),
 }), e);
 
-test('cf check: llava-1.5-7b with the image as a byte array and the question as prompt; returns { answer }', async () => {
-  const { env, calls } = aiEnv(async () => ({ description: '  TEXT: NO\nHANDS: NO  ' }));
+test('cf check: Llama 4 Scout with the image as a data URL in a chat message; returns { answer }', async () => {
+  const { env, calls } = aiEnv(async () => ({ response: '  TEXT: NO\nHANDS: NO  ' }));
   const res = await post(env, { image: B64, question: 'Any text?', extra: 'x', model: '@cf/other' });
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('access-control-allow-origin'), ORIGIN);
   assert.deepEqual(await res.json(), { answer: 'TEXT: NO\nHANDS: NO' });
   assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], '@cf/llava-hf/llava-1.5-7b-hf');
-  assert.deepEqual(calls[0][1], { image: [...JPEG], prompt: 'Any text?', max_tokens: 64 });
+  assert.equal(calls[0][0], '@cf/meta/llama-4-scout-17b-16e-instruct');
+  assert.deepEqual(calls[0][1], { messages: [{ role: 'user', content: [
+    { type: 'text', text: 'Any text?' },
+    { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${B64}` } },
+  ] }], max_tokens: 64 });
 });
 
 test('cf check: a data URL prefix is accepted; bad image or question is 400 and the model is not called', async () => {
@@ -113,4 +116,9 @@ test('cf image: other errors are not retried', async () => {
   const other = aiEnv(async () => { throw new Error('5006: bad input'); });
   assert.equal((await postImage(other.env, { prompt: 'p' })).status, 502);
   assert.equal(other.calls.length, 1);
+});
+
+test('cf check: a numeric response (people count) becomes a string answer', async () => {
+  const { env } = aiEnv(async () => ({ response: 2 }));
+  assert.deepEqual(await (await post(env, { image: B64, question: 'How many?' })).json(), { answer: '2' });
 });
