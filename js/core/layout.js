@@ -273,11 +273,15 @@ export function templateCuts(id) {
   return dynamicLayout(id)?.cuts ?? [];
 }
 
-export function dynamicVariants(count) {
+// allow (KADR settings): { frameless, inset } false leaves out layouts with frameless hero panels
+// or inset panels (every panel count keeps at least one plain layout).
+export function dynamicVariants(count, { frameless = true, inset = true } = {}) {
   const out = [];
   const seen = new Set();
   for (const base of Object.keys(BASES)) {
     if (Number(base[1]) !== count) continue;
+    const tree = JSON.stringify(BASES[base]());
+    if ((!frameless && tree.includes('"frameless":true')) || (!inset && tree.includes('"insets"'))) continue;
     for (const m of MIRRORS) {
       const v = dynamicLayout(base + m);
       const key = JSON.stringify(v.slots.map((s) => [s.pts, s.frameless]));

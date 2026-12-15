@@ -4,15 +4,15 @@
 // box, kept inside the page and the panel plus a small overflow, and moved off bubbles and off
 // the panel toolbar. Every function here is pure; measure(text, px, font) -> width.
 import { PAGE, interiorAnchor } from './layout.js';
-import { bubbleShape, bubbleFont, clampSfx, fitMax, MIN_BUBBLE_FONT } from './comicmath.js';
-import { fitText } from './bubbles.js';
+import { bubbleShape, clampSfx, fitLine, minFontOf, floorFontOf, CROWDED_MIN_FONT } from './comicmath.js';
 
 export const BUBBLE_MARGIN = 20; // bubbles keep this far inside the polygon's inner rectangle edge
 export const SFX_OVERFLOW = 12;  // SFX may reach this far past the margin (never into a neighbour)
 export const INSET_CLEAR = 48;   // a host panel keeps its overlays this far from an inset
 export const TOOLBAR = { w: 200, h: 120 }; // page px under the toolbar anchor (redraw/edit + badge)
-export const CROWDED_MIN_FONT = 18; // floor for a panel too small for its lines at MIN_BUBBLE_FONT
-const lineMinFont = (d) => (Number.isFinite(d?.minPx) ? Math.max(CROWDED_MIN_FONT, Math.min(MIN_BUBBLE_FONT, d.minPx)) : MIN_BUBBLE_FONT);
+export { CROWDED_MIN_FONT }; // default floor for a panel too small for its lines at MIN_BUBBLE_FONT
+// The "minimum text size" setting moves the floor (style.minFont) and, above 26, the target too.
+const lineMinFont = (d, style) => (Number.isFinite(d?.minPx) ? Math.max(floorFontOf(style), Math.min(minFontOf(style), d.minPx)) : minFontOf(style));
 const withoutMin = (d) => { const { minPx, ...rest } = d; return rest; };
 
 // Largest-area axis-aligned rectangle inside a convex polygon, shrunk by `margin` on every side.
@@ -95,9 +95,7 @@ const roundBox = (f) => ({ x: round(f.x), y: round(f.y), w: round(f.w), h: round
 // True when the line's text fits its bubble of w x h page px at its minimum font or larger.
 function textFits(d, w, h, measure, upper, style) {
   const { text } = bubbleShape(d.kind, w, h, { ...(d.tail ? { tail: d.tail } : {}), style });
-  const font = bubbleFont(d.kind, style);
-  const raw = String(d.text ?? '');
-  return !fitText(upper ? raw.toUpperCase() : raw, { w: text.w, h: text.h }, (t, px) => measure(t, px, font), { max: fitMax(style), min: lineMinFont(d) }).overflow;
+  return !fitLine(d, text, measure, { upper, style, min: lineMinFont(d, style) }).overflow;
 }
 
 // One dialogue line's box (fractions of the slot box), grown until its text fits at the minimum
@@ -182,14 +180,15 @@ export function fitPageOverlays(panels, slots, measure, { upper = false, style }
     const lines = bottom ? (panel.dialogue ?? []).map(toBottom) : (panel.dialogue ?? []);
     // A crowded small panel steps its minimum font down (never below CROWDED_MIN_FONT) until
     // its lines fit side by side; the size used is kept on each line (minPx) for both renderers.
-    const start = Math.min(MIN_BUBBLE_FONT, ...lines.map(lineMinFont));
+    const target = minFontOf(style), floor = floorFontOf(style);
+    const start = Math.min(target, ...lines.map((d) => lineMinFont(d, style)));
     let dialogue = [];
     for (let min = start; ; min -= 4) {
-      const px = Math.max(CROWDED_MIN_FONT, min);
+      const px = Math.max(floor, min);
       const placed = [];
       let crowded = false;
       dialogue = lines.map((d0) => {
-        const d = px < MIN_BUBBLE_FONT ? { ...d0, minPx: px } : withoutMin(d0);
+        const d = px < target ? { ...d0, minPx: px } : withoutMin(d0);
         const f = fitBubbleBox(d, box, region, measure, { upper, style });
         // a linked bubble overlaps its partner on purpose; everything else gets its own space
         const others = d.link ? placed.slice(0, -1) : placed;
@@ -198,7 +197,12 @@ export function fitPageOverlays(panels, slots, measure, { upper = false, style }
         placed.push(r);
         return { ...d, ...roundBox(toFrac(r, box)) };
       });
-      if (!crowded || px === CROWDED_MIN_FONT) break;
+      if (!crowded || px === floor) break;
+    }
+    // caption style "strip": the caption runs the full width of the panel
+    if (style?.captionStyle === 'strip') {
+      const full = innerRect(slot.pts, 0);
+      dialogue = dialogue.map((d) => (d.kind === 'caption' ? { ...d, x: round((full.x - box.x) / box.w), w: round(full.w / box.w) } : d));
     }
     const sfxRegion = clipToPage(grow(region, SFX_OVERFLOW));
     const avoid = [...dialogue.map((d) => toPage(d, box)), toolbarZone(slot)];

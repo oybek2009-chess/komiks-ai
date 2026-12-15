@@ -1,10 +1,12 @@
 import { PAGE, pageSlots, pageBackground } from '../core/layout.js';
 import {
   FONT_FAMILY, BUBBLE_FONT_WEIGHT, INK, STROKE, DEFAULT_BUBBLE_STYLE, frameRect, bubbleLayout, connectorLayout, linkedPairs,
-  sfxLayout, normalizeSfxList,
+  sfxLayout, normalizeSfxList, letterStyle, connectorStroke, SHADOW_FILL,
 } from '../core/comicmath.js';
 import { fitPageOverlays } from '../core/panelfit.js';
 import { LOOK_EXTRA_DEFAULTS } from '../core/comicextra.js';
+import { borderStrokes, sfxAllowance } from '../core/pagedeco.js';
+import { drawTexture, drawShadows, strokeBorder, drawPageNumber, drawGuides } from './decocanvas.js';
 
 export const PANEL_FILL = '#e4e1d6';
 export const BORDER = 6;
@@ -53,9 +55,17 @@ export function drawBubble(ctx, b) {
   ctx.save();
   ctx.translate(b.x, b.y);
   ctx.beginPath();
-  ctx.rect(0, 0, b.w, b.h);
+  ctx.rect(0, 0, b.w + (b.shadow ?? 0), b.h + (b.shadow ?? 0));
   ctx.clip();
   ctx.lineJoin = 'round';
+  if (b.shadow) {
+    // bubble drop shadow: the outline's shapes moved down-right, under the bubble
+    ctx.save();
+    ctx.translate(b.shadow, b.shadow);
+    ctx.fillStyle = SHADOW_FILL;
+    for (const s of b.shapes) if (s.stroke || s.type !== 'poly') { pathShape(ctx, s); ctx.fill(); }
+    ctx.restore();
+  }
   ctx.strokeStyle = b.ink ?? INK;
   for (const s of b.shapes) {
     pathShape(ctx, s);
@@ -65,8 +75,14 @@ export function drawBubble(ctx, b) {
   }
   ctx.fillStyle = b.ink ?? INK;
   ctx.font = `${b.fontStyle === 'italic' ? 'italic ' : ''}${b.fontWeight ?? BUBBLE_FONT_WEIGHT} ${b.fontPx}px ${b.fontFamily ?? FONT_FAMILY}`;
-  ctx.textAlign = 'center';
+  ctx.textAlign = b.align === 'left' ? 'left' : 'center';
   ctx.textBaseline = 'middle';
+  if (b.halo) {
+    // caption without a box: the words outlined in the caption colour
+    ctx.lineWidth = b.halo.width;
+    ctx.strokeStyle = b.halo.color;
+    for (const l of b.lines) ctx.strokeText(l.text, l.x, l.y);
+  }
   for (const l of b.lines) ctx.fillText(l.text, l.x, l.y);
   ctx.restore();
 }
@@ -75,7 +91,7 @@ export function drawConnector(ctx, c, style = DEFAULT_BUBBLE_STYLE) {
   polyPath(ctx, c.points);
   ctx.fillStyle = style.fill;
   ctx.fill();
-  ctx.lineWidth = STROKE;
+  ctx.lineWidth = connectorStroke(style) ?? STROKE;
   ctx.lineJoin = 'round';
   ctx.strokeStyle = style.ink;
   ctx.stroke();
@@ -91,6 +107,14 @@ export function drawSfx(ctx, l, scale = 1) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
+  if (l.depth) {
+    // SFX 3D depth: a solid copy behind the word, offset down-right
+    ctx.lineWidth = l.lineWidth;
+    ctx.strokeStyle = l.outline;
+    ctx.fillStyle = l.outline;
+    ctx.strokeText(l.text, l.depth, l.depth);
+    ctx.fillText(l.text, l.depth, l.depth);
+  }
   ctx.lineWidth = l.lineWidth;
   ctx.strokeStyle = l.outline;
   ctx.strokeText(l.text, 0, 0);
@@ -105,12 +129,15 @@ function drawDialogue(ctx, panel, box, measure, upper, style) {
   for (const d of panel.dialogue ?? []) drawBubble(ctx, bubbleLayout(d, box.w, box.h, measure, { upper, style }));
 }
 
-function drawSfxList(ctx, panel, box, measure, look) {
-  const list = look.sfx ? normalizeSfxList(panel.sfx) : [];
+// SFX layout options from the look (rotation, palette, outline, font, 3D depth).
+export const sfxOptions = (look) => ({ rotate: look.sfxRotate, palette: look.sfxPalette, outline: look.sfxOutline, font: look.sfxFont, depth: look.sfxDepth });
+
+function drawSfxList(ctx, panel, box, measure, look, allow = Infinity) {
+  const list = look.sfx ? normalizeSfxList(panel.sfx).slice(0, allow) : [];
   if (!list.length) return;
   ctx.save();
   ctx.translate(box.x, box.y);
-  for (const s of list) drawSfx(ctx, sfxLayout(s, box.w, box.h, measure, { rotate: look.sfxRotate, palette: look.sfxPalette }), look.sfxScale);
+  for (const s of list) drawSfx(ctx, sfxLayout(s, box.w, box.h, measure, sfxOptions(look)), look.sfxScale);
   ctx.restore();
 }
 
@@ -127,15 +154,21 @@ function drawImage(ctx, bmp, r, panel) {
 
 // Draws a page onto ctx in page pixels. Source of truth for screen parity and export.
 // bitmaps: Map imageId -> drawable with width/height; measure(text, px, font) -> width.
-export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText, upper = false, look = DEFAULT_LOOK } = {}) {
+// pageNo: the page's number (drawn when look.pageNo is set); guides: the screen-only safe area.
+export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText, upper = false, look = DEFAULT_LOOK, pageNo = 1, guides = false } = {}) {
   look = { ...DEFAULT_LOOK, ...look };
   const bg = pageBackground(page, look.bg);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, PAGE.width, PAGE.height);
+  if (look.texture !== 'none') drawTexture(ctx, look.texture, bg);
   const slots = pageSlots(page.template);
   const order = slots.map((s, i) => i).filter((i) => i < page.panels.length).sort((a, b) => slots[a].z - slots[b].z);
+  if (look.shadow > 0) drawShadows(ctx, order.map((i) => slots[i]), look.shadow);
+  const style = letterStyle(look);
   // lettering fitted to each panel's polygon exactly like the comic screen (panelfit.js)
-  const fitted = fitPageOverlays(page.panels.slice(0, slots.length), slots, measure, { upper, style: look.bubble });
+  const fitted = fitPageOverlays(page.panels.slice(0, slots.length), slots, measure, { upper, style });
+  const allow = sfxAllowance(page.panels.map((p) => normalizeSfxList(p.sfx).length), look.sfxMax);
+  const styled = look.borderStyle !== 'solid';
   for (const i of order) {
     const panel = { ...page.panels[i], ...fitted[i] };
     const s = slots[i];
@@ -151,9 +184,10 @@ export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText
       ctx.clip();
       drawImage(ctx, bmp, r, panel);
       ctx.translate(r.x, r.y);
-      drawDialogue(ctx, panel, r, measure, upper, look.bubble);
+      drawDialogue(ctx, panel, r, measure, upper, style);
       ctx.restore();
-      if (look.border > 0) {
+      if (styled) strokeBorder(ctx, borderStrokes(s, look, i, bg));
+      else if (look.border > 0) {
         ctx.lineWidth = look.border;
         ctx.strokeStyle = look.borderColor;
         if (round) {
@@ -162,7 +196,7 @@ export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText
           ctx.stroke();
         } else ctx.strokeRect(r.x, r.y, r.w, r.h);
       }
-      drawSfxList(ctx, panel, r, measure, look);
+      drawSfxList(ctx, panel, r, measure, look, allow[i]);
       continue;
     }
     ctx.save();
@@ -170,7 +204,8 @@ export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText
     ctx.clip();
     drawImage(ctx, bmp, r, panel); // frameless panels: a clean borderless polygon clip, no fade
     ctx.restore();
-    if (!s.frameless && look.border > 0) {
+    if (styled) strokeBorder(ctx, borderStrokes(s, look, i, bg));
+    else if (!s.frameless && look.border > 0) {
       ctx.lineJoin = 'miter';
       if (s.inset) {
         // the inset's white ring over a dark outline, both in proportion to the border width
@@ -190,10 +225,12 @@ export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText
     }
     ctx.save();
     ctx.translate(r.x, r.y);
-    drawDialogue(ctx, panel, r, measure, upper, look.bubble);
+    drawDialogue(ctx, panel, r, measure, upper, style);
     ctx.restore();
-    drawSfxList(ctx, panel, r, measure, look);
+    drawSfxList(ctx, panel, r, measure, look, allow[i]);
   }
+  if (look.pageNo) drawPageNumber(ctx, pageNo, look.pageNo, bg);
+  if (guides && look.safeArea) drawGuides(ctx);
 }
 
 async function loadBitmap(getImage, id) {
@@ -205,7 +242,7 @@ async function loadBitmap(getImage, id) {
 }
 
 // Renders a page to a new canvas (screen thumbnails and export).
-export async function renderPage(page, project, { getImage, scale = 1, upper = false, look = DEFAULT_LOOK } = {}) {
+export async function renderPage(page, project, { getImage, scale = 1, upper = false, look = DEFAULT_LOOK, pageNo = 1 } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(PAGE.width * scale);
   canvas.height = Math.round(PAGE.height * scale);
@@ -218,7 +255,7 @@ export async function renderPage(page, project, { getImage, scale = 1, upper = f
       if (bmp) bitmaps.set(panel.imageId, bmp);
     }
   }
-  drawPage(ctx, page, { bitmaps, measure: measureText, upper, look });
+  drawPage(ctx, page, { bitmaps, measure: measureText, upper, look, pageNo });
   for (const bmp of bitmaps.values()) bmp.close?.();
   return canvas;
 }

@@ -128,7 +128,7 @@ export function normalizeExtra(raw) {
 
 // Lettering look (bubbles and captions) passed with the bubble style to comicmath/panelfit.
 export const DEFAULT_LETTER = Object.freeze({
-  stroke: STROKE, pad: 1, lineHeight: 1.2, align: 'center', bold: true, minFont: 18, tail: 1, shadow: false,
+  stroke: STROKE, pad: 1, lineHeight: 1.2, align: 'center', bold: true, minFont: 18, tailW: 1, shadow: false,
   captionFont: null, captionScale: 1, captionStyle: 'box', captionItalic: true, captionBorder: 2,
 });
 
@@ -153,7 +153,7 @@ export function lookExtra(c) {
     sfxMax: c.sfx.max === 'all' ? Infinity : c.sfx.max,
     letter: {
       stroke: t.stroke, pad: PAD_K[t.padding], lineHeight: t.lineHeight, align: t.align, bold: t.bold,
-      minFont: t.minFont, tail: TAIL_K[t.tail], shadow: t.shadow,
+      minFont: t.minFont, tailW: TAIL_K[t.tail], shadow: t.shadow,
       captionFont: cs.font === 'same' ? null : BUBBLE_FONTS[cs.font], captionScale: CAPTION_K[cs.size],
       captionStyle: cs.style, captionItalic: cs.italic, captionBorder: cs.border,
     },

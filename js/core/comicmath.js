@@ -1,23 +1,15 @@
 import { DEFAULTS } from './defaults.js';
-import { fitText } from './bubbles.js';
+import { INK } from './lettering.js';
 
-export const FONT_FAMILY = 'system-ui, "Segoe UI", Arial, sans-serif';
-export const BUBBLE_FONT_WEIGHT = 700;
-export const INK = '#1d1d28';
-export const BUBBLE_FONTS = {
-  comic: FONT_FAMILY,
-  sans: 'Arial, sans-serif',
-  serif: 'Georgia, serif',
-  hand: '"Comic Sans MS", "Segoe Print", cursive',
-};
-export const FONT_SCALES = { S: 0.85, M: 1, L: 1.2 };
-export const FIT_MAX = 32; // lettering size the text fit starts from at scale 1
-export const STROKE = 4;
+// Bubble and caption geometry lives in lettering.js; re-exported here for existing importers.
+export {
+  FONT_FAMILY, BUBBLE_FONT_WEIGHT, INK, BUBBLE_FONTS, FONT_SCALES, FIT_MAX, STROKE, MIN_BUBBLE_FONT, CROWDED_MIN_FONT,
+  CAPTION_FILL, DEFAULT_BUBBLE_STYLE, bubbleShape, bubbleFont, fitMax, fitLine, bubbleLayout, CONNECTOR_WIDTH, connectorLayout,
+  connectorStroke, linkedPairs, letterStyle, minFontOf, floorFontOf, BUBBLE_SHADOW, SHADOW_FILL,
+} from './lettering.js';
+
 export const MIN_W = 0.12;
 export const MIN_H = 0.08;
-// Smallest bubble/caption lettering in page px (about 10px on screen at a 620px-wide page,
-// 13px at 800px); panelfit.js grows a bubble until its text fits at this size.
-export const MIN_BUBBLE_FONT = 26;
 
 export const clamp01 = (v) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
 
@@ -141,143 +133,6 @@ export function coverRect(imgW, imgH, w, h) {
   return frameRect(imgW, imgH, w, h, { x: 0.5, y: 0.5, zoom: 1 });
 }
 
-const lerp = (a, b, t) => a + (b - a) * t;
-
-function shoutPoints(w, h, spikes = 12) {
-  const pts = [];
-  for (let i = 0; i < spikes * 2; i++) {
-    const a = (Math.PI * i) / spikes - Math.PI / 2;
-    const r = i % 2 ? 0.78 : 1;
-    pts.push([w / 2 + Math.cos(a) * r * (w / 2 - STROKE), h / 2 + Math.sin(a) * r * (h / 2 - STROKE)]);
-  }
-  return pts;
-}
-
-// Geometry shared by the DOM (SVG) bubbles and the canvas renderer, in bubble pixels.
-// shapes: {type:'rect'|'ellipse'|'poly'|'circle', fill, stroke, lw?, ...}; text: inner box for fitText.
-// opts.tail: 'left' (default, the original look) | 'right' | 'center' | 'none' (first of a linked pair).
-export const CAPTION_FILL = '#fbf3dc';
-const CAPTION_LW = 2;
-// Lettering look from "Komiks ko'rinishi" (comicsettings.js comicLook().bubble); the defaults
-// draw the original bubbles exactly. radius: percent of the speech bubble's corner radius.
-export const DEFAULT_BUBBLE_STYLE = Object.freeze({
-  fontFamily: FONT_FAMILY, fontScale: 1, fill: '#ffffff', ink: INK, radius: 100,
-  captionFill: CAPTION_FILL, captionInk: INK, captionPos: 'top',
-});
-const styleOf = (style) => ({ ...DEFAULT_BUBBLE_STYLE, ...style });
-const inkOf = (kind, st) => (kind === 'caption' ? st.captionInk : st.ink);
-
-export function bubbleShape(kind, w, h, { tail = 'left', style } = {}) {
-  const st = styleOf(style);
-  const sw = STROKE / 2;
-  const white = st.fill;
-  if (kind === 'narration') {
-    return {
-      shapes: [{ type: 'rect', x: sw, y: sw, w: w - STROKE, h: h - STROKE, r: 0, fill: '#fff1a8', stroke: true }],
-      text: { x: 10, y: 6, w: Math.max(1, w - 20), h: Math.max(1, h - 12) },
-    };
-  }
-  if (kind === 'caption') {
-    const c = CAPTION_LW / 2;
-    return {
-      shapes: [{ type: 'rect', x: c, y: c, w: w - CAPTION_LW, h: h - CAPTION_LW, r: 0, fill: st.captionFill, stroke: true, lw: CAPTION_LW }],
-      text: { x: 14, y: 8, w: Math.max(1, w - 28), h: Math.max(1, h - 16) },
-    };
-  }
-  if (kind === 'shout') {
-    return {
-      shapes: [{ type: 'poly', points: shoutPoints(w, h), fill: '#fff7d6', stroke: true }],
-      text: { x: w * 0.2, y: h * 0.2, w: Math.max(1, w * 0.6), h: Math.max(1, h * 0.6) },
-    };
-  }
-  const th = Math.min(h * 0.2, 40);
-  const bh = h - th;
-  if (kind === 'thought') {
-    const shapes = [
-      { type: 'ellipse', cx: w / 2, cy: bh / 2, rx: w / 2 - sw, ry: bh / 2 - sw, fill: white, stroke: true },
-      { type: 'circle', cx: w * 0.2, cy: bh + th * 0.4, r: Math.max(2, th * 0.3), fill: white, stroke: true },
-      { type: 'circle', cx: w * 0.13, cy: bh + th * 0.82, r: Math.max(2, th * 0.17), fill: white, stroke: true },
-    ];
-    return { shapes, text: { x: w * 0.14, y: bh * 0.14, w: Math.max(1, w * 0.72), h: Math.max(1, bh * 0.72) } };
-  }
-  // speech (default)
-  const r = (Math.min(26, bh * 0.3) * st.radius) / 100;
-  const pad = Math.max(8, Math.min(w, bh) * 0.06) + r * 0.3;
-  const body = { type: 'rect', x: sw, y: sw, w: w - STROKE, h: bh - STROKE, r, fill: white, stroke: true };
-  const text = { x: pad, y: pad, w: Math.max(1, w - 2 * pad), h: Math.max(1, bh - 2 * pad) };
-  if (tail === 'none') return { shapes: [body], text };
-  const TAILS = { left: [0.2, 0.42, 0.12], right: [0.58, 0.8, 0.88], center: [0.4, 0.6, 0.5] };
-  const [l, rr, t] = TAILS[tail] ?? TAILS.left;
-  const L = [w * l, bh - 4];
-  const R = [w * rr, bh - 4];
-  const T = [w * t, h - sw];
-  const edge = (p, y) => lerp(p[0], T[0], (y - p[1]) / (T[1] - p[1]));
-  const y0 = bh - sw;
-  const y1 = bh + sw;
-  const patch = [[edge(L, y0) + sw, y0], [edge(R, y0) - sw, y0], [edge(R, y1) - sw, y1], [edge(L, y1) + sw, y1]];
-  return {
-    shapes: [
-      { type: 'poly', points: [L, R, T], fill: white, stroke: true },
-      body,
-      { type: 'poly', points: patch, fill: white, stroke: false },
-    ],
-    text,
-  };
-}
-
-// Font of a dialogue kind: captions are italic regular, everything else bold upright.
-export function bubbleFont(kind, style) {
-  const fontFamily = styleOf(style).fontFamily;
-  return kind === 'caption'
-    ? { fontStyle: 'italic', fontWeight: 400, fontFamily }
-    : { fontStyle: 'normal', fontWeight: BUBBLE_FONT_WEIGHT, fontFamily };
-}
-
-// Largest lettering size the text fit tries first (the font-size setting scales it).
-export const fitMax = (style) => Math.round(FIT_MAX * styleOf(style).fontScale);
-
-// Full layout for one dialogue line inside a panel of panelW x panelH (page pixels).
-// measure(text, px, font) -> width; opts.upper: comic uppercase lettering.
-export function bubbleLayout(d, panelW, panelH, measure, { upper = false, style } = {}) {
-  const w = Math.max(1, d.w * panelW);
-  const h = Math.max(1, d.h * panelH);
-  const { shapes, text } = bubbleShape(d.kind, w, h, { ...(d.tail ? { tail: d.tail } : {}), style });
-  const font = bubbleFont(d.kind, style);
-  const raw = String(d.text ?? '');
-  const fit = fitText(upper ? raw.toUpperCase() : raw, { w: text.w, h: text.h }, (t, px) => measure(t, px, font), { max: fitMax(style), min: Number.isFinite(d.minPx) ? Math.min(MIN_BUBBLE_FONT, d.minPx) : MIN_BUBBLE_FONT });
-  const lh = fit.fontPx * 1.2;
-  const top = text.y + (text.h - fit.lines.length * lh) / 2;
-  const lines = fit.lines.map((t, i) => ({ text: t, x: text.x + text.w / 2, y: top + (i + 0.5) * lh }));
-  return { x: d.x * panelW, y: d.y * panelH, w, h, shapes, fontPx: fit.fontPx, overflow: fit.overflow, lines, ink: inkOf(d.kind, styleOf(style)), ...font };
-}
-
-// Body centre of a bubble box in panel pixels (speech bodies leave room for the tail).
-function bodyCenter(d, pw, ph) {
-  const w = d.w * pw, h = d.h * ph;
-  const bh = d.kind === 'speech' || d.kind === 'thought' || !d.kind ? h - Math.min(h * 0.2, 40) : h;
-  return [d.x * pw + w / 2, d.y * ph + bh / 2];
-}
-
-// Bar joining two linked bubbles of one speaker; drawn under both so only the middle shows.
-export const CONNECTOR_WIDTH = 18;
-export function connectorLayout(a, b, pw, ph) {
-  const from = bodyCenter(a, pw, ph), to = bodyCenter(b, pw, ph);
-  const dx = to[0] - from[0], dy = to[1] - from[1];
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = (-dy / len) * (CONNECTOR_WIDTH / 2), ny = (dx / len) * (CONNECTOR_WIDTH / 2);
-  return {
-    from, to,
-    points: [[from[0] + nx, from[1] + ny], [to[0] + nx, to[1] + ny], [to[0] - nx, to[1] - ny], [from[0] - nx, from[1] - ny]],
-  };
-}
-
-// Linked pairs inside a panel's dialogue: line i+1 has link: true.
-export function linkedPairs(dialogue) {
-  const out = [];
-  (dialogue ?? []).forEach((d, i) => { if (i > 0 && d?.link) out.push([dialogue[i - 1], d]); });
-  return out;
-}
-
 // ---- Sound effects (drawn by the app, never by the image model) ----
 export const SFX_FONT = 'Impact, "Arial Black", "Haettenschweiler", "Franklin Gothic Bold", sans-serif';
 export const SFX_WEIGHT = 900;
@@ -361,18 +216,23 @@ export function sfxFontFit(unit, w, h, rot = 0, skew = 0) {
 
 // Canvas/SVG layout of one SFX in panel pixels; the text is centred at (cx, cy) and transformed
 // by rotate(rot) then skewX(skew).
-export function sfxLayout(s, panelW, panelH, measure, { rotate = true, palette = 'classic' } = {}) {
+// opts (SFX settings): rotate, palette, outline (outline width factor), font (family), depth
+// (an offset copy behind the word, in the outline colour).
+export function sfxLayout(s, panelW, panelH, measure, { rotate = true, palette = 'classic', outline = 1, font: family = SFX_FONT, depth = false } = {}) {
   const w = s.w * panelW, h = s.h * panelH;
-  const font = { fontStyle: 'normal', fontWeight: SFX_WEIGHT, fontFamily: SFX_FONT };
+  const font = { fontStyle: 'normal', fontWeight: SFX_WEIGHT, fontFamily: family };
   const unit = Math.max(1e-6, measure(s.text, 100, font) / 100);
   const rot = rotate ? s.rot : 0; // SFX rotate off: drawn level
   const fontPx = sfxFontFit(unit, w, h, rot, s.skew);
   const pal = SFX_PALETTES[palette] ?? null;
-  return {
+  const lw = Math.max(4, fontPx * 0.14);
+  const out = {
     text: s.text, cx: s.x * panelW + w / 2, cy: s.y * panelH + h / 2, x: s.x * panelW, y: s.y * panelH, w, h,
-    rot, skew: s.skew, fontPx, font: SFX_FONT, weight: SFX_WEIGHT,
-    fill: pal?.fill ?? s.color, outline: pal?.outline ?? INK, lineWidth: Math.max(4, fontPx * 0.14),
+    rot, skew: s.skew, fontPx, font: family, weight: SFX_WEIGHT,
+    fill: pal?.fill ?? s.color, outline: pal?.outline ?? INK, lineWidth: outline === 1 ? lw : lw * outline,
   };
+  if (depth) out.depth = Math.max(3, fontPx * 0.07); // offset (down-right, before rotation) of the 3D copy
+  return out;
 }
 
 // Steps a generation run goes through (matches generate.js): the script is written only by a

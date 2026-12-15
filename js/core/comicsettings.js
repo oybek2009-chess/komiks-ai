@@ -138,6 +138,12 @@ export function comicLook(comic, projectPage) {
   };
 }
 
+// Which dynamic layouts new pages may use (KADR: frameless hero panels, inset panels).
+export function layoutAllow(comic) {
+  const c = normalizeComicSettings(comic);
+  return { frameless: c.panel.frameless, inset: c.panel.inset };
+}
+
 // How often a failed panel image is retried (generate.js); 0 = today's behaviour.
 export const genRetries = (comic) => normalizeComicSettings(comic).gen.retries;
 export const sfxScale = (size) => SFX_SIZES[size] ?? 1;

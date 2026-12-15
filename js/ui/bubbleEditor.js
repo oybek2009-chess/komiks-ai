@@ -1,9 +1,9 @@
 import {
   bubbleLayout, moveBox, resizeBox, toFraction, defaultBubbleBox, INK, STROKE,
   connectorLayout, linkedPairs, sfxLayout, moveSfx, resizeSfx, placeSfx, clampSfx, SFX_MAX,
-  dragIntent, LONG_PRESS_MS, DEFAULT_BUBBLE_STYLE,
+  dragIntent, LONG_PRESS_MS, DEFAULT_BUBBLE_STYLE, connectorStroke, SHADOW_FILL,
 } from '../core/comicmath.js';
-import { measureText } from '../export/render.js';
+import { measureText, sfxOptions, DEFAULT_LOOK } from '../export/render.js';
 import { el } from './common.js';
 import { iconButton } from './icons.js';
 
@@ -25,13 +25,20 @@ function shapeNode(s, ink = INK) {
 // SVG with the same geometry/text layout the canvas renderer draws.
 export function bubbleSvg(layout) {
   const svg = svgEl('svg', { viewBox: `0 0 ${layout.w} ${layout.h}`, preserveAspectRatio: 'none', width: '100%', height: '100%' });
-  svg.style.overflow = 'hidden';
+  svg.style.overflow = layout.shadow ? 'visible' : 'hidden';
   svg.style.display = 'block';
+  if (layout.shadow) {
+    // bubble drop shadow (render.js drawBubble draws the same shapes moved down-right)
+    const g = svgEl('g', { transform: `translate(${layout.shadow} ${layout.shadow})` });
+    for (const s of layout.shapes) if (s.stroke || s.type !== 'poly') g.append(shapeNode({ ...s, fill: SHADOW_FILL, stroke: false }));
+    svg.append(g);
+  }
   for (const s of layout.shapes) svg.append(shapeNode(s, layout.ink));
   for (const l of layout.lines) {
     const t = svgEl('text', {
-      x: l.x, y: l.y, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: layout.ink ?? INK,
+      x: l.x, y: l.y, 'text-anchor': layout.align === 'left' ? 'start' : 'middle', 'dominant-baseline': 'central', fill: layout.ink ?? INK,
       'font-size': layout.fontPx, 'font-weight': layout.fontWeight, 'font-family': layout.fontFamily, 'font-style': layout.fontStyle,
+      ...(layout.halo ? { stroke: layout.halo.color, 'stroke-width': layout.halo.width, 'stroke-linejoin': 'round', 'paint-order': 'stroke' } : {}),
     });
     t.textContent = l.text;
     svg.append(t);
@@ -115,7 +122,7 @@ export function mountConnectors(panelEl, panel, rect, style = DEFAULT_BUBBLE_STY
   function redraw() {
     svg.replaceChildren(...linkedPairs(panel.dialogue).map(([a, b]) => svgEl('polygon', {
       points: connectorLayout(a, b, rect.w, rect.h).points.map((p) => p.join(',')).join(' '),
-      fill: style.fill, stroke: style.ink, 'stroke-width': STROKE, 'stroke-linejoin': 'round',
+      fill: style.fill, stroke: style.ink, 'stroke-width': connectorStroke(style) ?? STROKE, 'stroke-linejoin': 'round',
     })));
   }
   redraw();
@@ -128,14 +135,18 @@ export function sfxSvg(l) {
   const svg = svgEl('svg', { viewBox: `0 0 ${l.w} ${l.h}`, preserveAspectRatio: 'none', width: '100%', height: '100%' });
   svg.style.overflow = 'visible';
   svg.style.display = 'block';
-  const t = svgEl('text', {
-    x: 0, y: 0, transform: `translate(${l.w / 2} ${l.h / 2}) rotate(${l.rot}) skewX(${l.skew})`,
-    'text-anchor': 'middle', 'dominant-baseline': 'central', fill: l.fill, stroke: l.outline,
-    'stroke-width': l.lineWidth, 'stroke-linejoin': 'round', 'paint-order': 'stroke',
-    'font-size': l.fontPx, 'font-weight': l.weight, 'font-family': l.font,
-  });
-  t.textContent = l.text;
-  svg.append(t);
+  const word = (dx, fill) => {
+    const t = svgEl('text', {
+      x: dx, y: dx, transform: `translate(${l.w / 2} ${l.h / 2}) rotate(${l.rot}) skewX(${l.skew})`,
+      'text-anchor': 'middle', 'dominant-baseline': 'central', fill, stroke: l.outline,
+      'stroke-width': l.lineWidth, 'stroke-linejoin': 'round', 'paint-order': 'stroke',
+      'font-size': l.fontPx, 'font-weight': l.weight, 'font-family': l.font,
+    });
+    t.textContent = l.text;
+    return t;
+  };
+  if (l.depth) svg.append(word(l.depth, l.outline)); // 3D depth: a solid copy behind, offset down-right
+  svg.append(word(0, l.fill));
   return svg;
 }
 
@@ -149,7 +160,7 @@ export function mountSfx(panelEl, s, rect, { isLocked, onChange, constrain = (v)
   function draw() {
     Object.assign(box.style, { left: `${s.x * 100}%`, top: `${s.y * 100}%`, width: `${s.w * 100}%`, height: `${s.h * 100}%` });
     box.firstChild?.tagName === 'svg' && box.firstChild.remove();
-    box.prepend(sfxSvg(sfxLayout(s, rect.w, rect.h, measureText, { rotate: look.sfxRotate, palette: look.sfxPalette })));
+    box.prepend(sfxSvg(sfxLayout(s, rect.w, rect.h, measureText, sfxOptions({ ...DEFAULT_LOOK, ...look }))));
   }
   const track = (e, apply, immediate) => trackDrag(e, panelEl, isLocked, () => ({ ...s }), immediate,
     (start, fx, fy) => { Object.assign(s, constrain({ ...apply(start, fx, fy), manual: true })); draw(); }, onChange);

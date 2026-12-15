@@ -1,9 +1,11 @@
 import { PAGE, pageSlots, pageBackground, isDynamic, dynamicVariants, assignTemplate, DYNAMIC_COUNTS, interiorAnchor } from '../core/layout.js';
-import { confirmPlan, runActions, templateOptions, runSteps, stageLabel, normalizeSfxList, INK, frameRect, autoFrame } from '../core/comicmath.js';
-import { normalizeFrame } from '../core/project.js';
-import { BORDER, INSET_OUTLINE, INSET_RING, DEFAULT_LOOK, measureText } from '../export/render.js';
+import { confirmPlan, runActions, templateOptions, runSteps, stageLabel, normalizeSfxList, letterStyle } from '../core/comicmath.js';
+import { sfxAllowance } from '../core/pagedeco.js';
+import { BORDER, DEFAULT_LOOK, measureText } from '../export/render.js';
+import { placeImage, createFraming } from './framing.js';
+import { borderSvg, pageUnderlay, pageOverlay } from './pageDeco.js';
 import { useComicLook } from '../export/look.js';
-import { PAGE_PRESETS, LIMITS, normalizeProjectPage } from '../core/comicsettings.js';
+import { PAGE_PRESETS, LIMITS, normalizeProjectPage, layoutAllow } from '../core/comicsettings.js';
 import { fitPageOverlays, slotLimits, fitBubbleBox, fitSfx } from '../core/panelfit.js';
 import { generateComic } from '../core/generate.js';
 import { PROVIDERS } from '../ai/providers/index.js';
@@ -121,111 +123,18 @@ export async function render(container, ctx) {
     root.append(status, banner, el('div', { className: 'page-set-wrap' }, pageBtn, pageSet), el('div', { className: 'stage-bg' }, pagesBox),
       el('div', { className: 'actionbar' }, big, progress, wrap));
 
-    const NS = 'http://www.w3.org/2000/svg';
-    const svgEl = (tag, attrs) => {
-      const e = document.createElementNS(NS, tag);
-      for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-      return e;
-    };
     const pct = (v, total) => `${(v / total) * 100}%`;
 
     let look = DEFAULT_LOOK; // "Komiks ko'rinishi": set by draw() for this project
+    let bg = DEFAULT_LOOK.bg; // the page colour being drawn (borders of the double style use it)
+    const framing = createFraming(() => save());
 
-    // Panel border drawn like render.js: a polygon stroke, or the inset's white ring over a dark outline.
-    function borderSvg(slot) {
-      const r = slot.box;
-      const svg = svgEl('svg', { viewBox: `0 0 ${r.w} ${r.h}`, preserveAspectRatio: 'none', class: 'pborder' });
-      svg.setAttribute('aria-hidden', 'true');
-      const points = slot.pts.map(([x, y]) => `${x - r.x},${y - r.y}`).join(' ');
-      const line = (stroke, width) => svgEl('polygon', { points, fill: 'none', stroke, 'stroke-width': width, 'stroke-linejoin': 'miter' });
-      const k = look.border / BORDER;
-      if (slot.inset) svg.append(line(look.borderColor, INSET_OUTLINE * k), line('#ffffff', INSET_RING * k));
-      else svg.append(line(look.borderColor, look.border));
-      return svg;
-    }
-
-    // The <img> is laid out from the same source rect render.js draws (frameRect), as percentages
-    // of the panel box, so the screen and the PNG/PDF crop identically.
-    function placeImage(img, panel, rect, frame = panel.frame) {
-      const iw = img.naturalWidth, ih = img.naturalHeight;
-      if (!iw || !ih) return null;
-      const r = frameRect(iw, ih, rect.w, rect.h, frame, panel.shot);
-      Object.assign(img.style, {
-        objectFit: 'fill', maxWidth: 'none', right: 'auto', bottom: 'auto',
-        width: `${(iw / r.sw) * 100}%`, height: `${(ih / r.sh) * 100}%`,
-        left: `${(-r.sx / r.sw) * 100}%`, top: `${(-r.sy / r.sh) * 100}%`,
-      });
-      return r;
-    }
-
-    // "Rasmni joylash": drag the picture to pan, slider to zoom (1..3), "Avtomatik" to reset.
-    // Saved as panel.frame = { x, y, zoom }; export reads the same frame.
-    let closeFraming = null;
-    function openFraming(p, host, img, panel, rect) {
-      closeFraming?.();
-      const iw = img.naturalWidth, ih = img.naturalHeight;
-      if (!iw || !ih) return;
-      let f = { ...(panel.frame ?? autoFrame(iw, ih, rect.w, rect.h, panel.shot)) };
-      const apply = () => placeImage(img, panel, rect, f);
-      const commit = () => { panel.frame = normalizeFrame(f); save(); };
-      const surface = el('div', { className: 'pframe-drag' });
-      surface.setAttribute('aria-hidden', 'true');
-      let drag = null;
-      surface.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        surface.setPointerCapture(e.pointerId);
-        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, f: { ...f } };
-      });
-      surface.addEventListener('pointermove', (e) => {
-        if (!drag || e.pointerId !== drag.id) return;
-        const r = frameRect(iw, ih, rect.w, rect.h, drag.f, panel.shot);
-        const box = surface.getBoundingClientRect();
-        // the picture follows the pointer: the crop window moves the other way
-        const roomX = iw - r.sw, roomY = ih - r.sh;
-        const dx = ((e.clientX - drag.x) * r.sw) / Math.max(1, box.width);
-        const dy = ((e.clientY - drag.y) * r.sh) / Math.max(1, box.height);
-        f = {
-          ...f,
-          x: roomX > 0 ? Math.min(1, Math.max(0, drag.f.x - dx / roomX)) : f.x,
-          y: roomY > 0 ? Math.min(1, Math.max(0, drag.f.y - dy / roomY)) : f.y,
-        };
-        apply();
-      });
-      const end = (e) => { if (drag && e.pointerId === drag.id) { drag = null; commit(); } };
-      surface.addEventListener('pointerup', end);
-      surface.addEventListener('pointercancel', end);
-      const zoom = el('input', { type: 'range', min: 1, max: 3, step: 0.05, value: f.zoom });
-      zoom.setAttribute('aria-label', 'Kattalashtirish');
-      zoom.oninput = () => { f = { ...f, zoom: Number(zoom.value) }; apply(); };
-      zoom.onchange = commit;
-      const auto = el('button', { type: 'button', textContent: 'Avtomatik', onclick: () => {
-        delete panel.frame;
-        f = autoFrame(iw, ih, rect.w, rect.h, panel.shot);
-        zoom.value = String(f.zoom);
-        placeImage(img, panel, rect);
-        save();
-      } });
-      const done = el('button', { type: 'button', className: 'primary', textContent: 'Tayyor', onclick: () => closeFraming?.() });
-      const bar = el('div', { className: 'pframe-bar', role: 'group' }, el('span', { textContent: 'Zoom' }), zoom, auto, done);
-      bar.setAttribute('aria-label', 'Rasmni joylash');
-      bar.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFraming?.(); });
-      host.append(surface);
-      p.append(bar);
-      p.classList.add('framing');
-      zoom.focus({ preventScroll: true });
-      closeFraming = () => {
-        closeFraming = null;
-        surface.remove();
-        bar.remove();
-        p.classList.remove('framing');
-      };
-    }
-
-    function panelEl(page, panel, slot, index, caps, limits) {
+    function panelEl(page, panel, slot, index, caps, limits, allow = Infinity) {
       const rect = slot.box;
       const poly = !slot.rect;
       const sfx = normalizeSfxList(panel.sfx);
-      const p = el('div', { className: `panel${poly ? ' poly' : ''}${slot.frameless ? ' frameless' : ''}${slot.inset ? ' inset' : ''}${sfx.length ? ' has-sfx' : ''}` });
+      const styled = look.borderStyle !== 'solid'; // double / rough borders are drawn as SVG on rect panels too
+      const p = el('div', { className: `panel${poly ? ' poly' : ''}${slot.frameless ? ' frameless' : ''}${slot.inset ? ' inset' : ''}${sfx.length ? ' has-sfx' : ''}${styled ? ' sborder' : ''}` });
       Object.assign(p.style, {
         left: `${(rect.x / PAGE.width) * 100}%`, top: `${(rect.y / PAGE.height) * 100}%`,
         width: `${(rect.w / PAGE.width) * 100}%`, height: `${(rect.h / PAGE.height) * 100}%`,
@@ -235,6 +144,9 @@ export async function render(container, ctx) {
         p.style.zIndex = String(slot.z + 1);
         host = el('div', { className: 'pclip' });
         host.style.clipPath = `polygon(${slot.pts.map(([x, y]) => `${pct(x - rect.x, rect.w)} ${pct(y - rect.y, rect.h)}`).join(', ')})`;
+        p.append(host);
+      } else if (styled) {
+        host = el('div', { className: 'pclip' }); // the picture stays clipped, the border may overhang
         p.append(host);
       }
       let img = null;
@@ -248,7 +160,7 @@ export async function render(container, ctx) {
           ? reviewText(panel, index)
           : el('div', { className: `empty${panel.status === 'error' ? ' error' : ''}`, textContent: panel.status === 'error' ? (panel.error || 'Xatolik') : `Kadr ${index + 1}` }));
       }
-      if (poly && !slot.frameless && look.border > 0) p.append(borderSvg(slot));
+      if ((poly || styled) && !slot.frameless && look.border > 0) p.append(borderSvg(slot, look, index, bg));
       const badge = panel.provider ? el('span', { className: 'badge', textContent: panel.provider }) : null;
       if (badge && !poly) p.append(badge);
       // while reviewing, the dialogue is listed as text in the frame instead of drawn as bubbles
@@ -256,18 +168,19 @@ export async function render(container, ctx) {
         // legacy rect panels clip their bubbles like the export does; SFX may still stick out
         const talk = poly ? p : el('div', { className: 'ptalk' });
         if (!poly) p.append(talk);
-        const redraw = mountConnectors(talk, panel, rect, look.bubble);
-        const constrain = (d) => fitBubbleBox(d, rect, limits.region, measureText, { upper: caps, style: look.bubble });
-        for (const d of panel.dialogue ?? []) mountBubble(talk, d, rect, { isLocked: locked, onChange: () => save(), onMove: redraw, upper: caps, style: look.bubble, constrain });
+        const style = letterStyle(look);
+        const redraw = mountConnectors(talk, panel, rect, style);
+        const constrain = (d) => fitBubbleBox(d, rect, limits.region, measureText, { upper: caps, style });
+        for (const d of panel.dialogue ?? []) mountBubble(talk, d, rect, { isLocked: locked, onChange: () => save(), onMove: redraw, upper: caps, style, constrain });
         if (sfx.length && look.sfx) {
           panel.sfx = sfx;
-          for (const s of sfx) mountSfx(p, s, rect, { isLocked: locked, onChange: () => save(), constrain: (v) => fitSfx(v, rect, limits.sfxRegion), look });
+          for (const s of sfx.slice(0, allow)) mountSfx(p, s, rect, { isLocked: locked, onChange: () => save(), constrain: (v) => fitSfx(v, rect, limits.sfxRegion), look });
         }
       }
       const pbar = el('div', { className: 'pbar' },
         iconButton('redraw', 'Qayta chizish', { className: 'light', disabled: locked(), onclick: () => run('images', [panel.id]) }),
         iconButton('edit', 'Tahrir', { className: 'light', disabled: locked(), onclick: () => openPanelEditor(project, panel, () => { draw(); save(); }) }),
-        ...(img ? [iconButton('frame', 'Rasmni joylash', { className: 'light', disabled: locked(), onclick: () => openFraming(p, host, img, panel, rect) })] : []));
+        ...(img ? [iconButton('frame', 'Rasmni joylash', { className: 'light', disabled: locked(), onclick: () => framing.open(p, host, img, panel, rect) })] : []));
       if (poly) {
         // the bounding box overlaps neighbours: anchor the tools at a point inside the polygon
         const [ax, ay] = interiorAnchor(slot.pts);
@@ -280,7 +193,7 @@ export async function render(container, ctx) {
 
     // DINAMIK chip: picks a fitting dynamic layout; pressed again it shuffles to another variant.
     function nextDynamic(page, pages) {
-      const variants = dynamicVariants(page.panels.length);
+      const variants = dynamicVariants(page.panels.length, layoutAllow(loadSettings().comic)); // KADR: frameless / inset allowed?
       if (isDynamic(page.template)) {
         const i = variants.findIndex((v) => v.id === page.template);
         return variants[(i + 1) % variants.length].id;
@@ -293,7 +206,8 @@ export async function render(container, ctx) {
     function pageEl(page, n, pages, caps) {
       const slots = pageSlots(page.template);
       const sheet = el('div', { className: 'page' });
-      sheet.style.background = pageBackground(page, look.bg);
+      bg = pageBackground(page, look.bg);
+      sheet.style.background = bg;
       sheet.style.aspectRatio = `${PAGE.width} / ${PAGE.height}`;
       sheet.style.setProperty('--pborder-k', String(look.border / BORDER));
       sheet.style.setProperty('--pborder-c', look.borderColor);
@@ -307,12 +221,16 @@ export async function render(container, ctx) {
         hit?.classList.add('tools');
       });
       // lettering fitted to each panel's polygon exactly as render.js draws it (panelfit.js)
-      const fitted = fitPageOverlays(page.panels.slice(0, slots.length), slots, measureText, { upper: caps, style: look.bubble });
+      const fitted = fitPageOverlays(page.panels.slice(0, slots.length), slots, measureText, { upper: caps, style: letterStyle(look) });
+      sheet.append(...pageUnderlay(slots.filter((s, i) => i < page.panels.length), look, bg));
+      const allow = sfxAllowance(page.panels.map((p) => normalizeSfxList(p.sfx).length), look.sfxMax); // SFX per page limit
       page.panels.forEach((panel, i) => {
         if (!slots[i]) return;
         if (!reviewing) Object.assign(panel, fitted[i]);
-        sheet.append(panelEl(page, panel, slots[i], i, caps, slotLimits(slots, i)));
+        sheet.append(panelEl(page, panel, slots[i], i, caps, slotLimits(slots, i), allow[i]));
       });
+      const over = pageOverlay(n, look, bg);
+      if (over) sheet.append(over);
       const dyn = DYNAMIC_COUNTS.includes(page.panels.length);
       const current = isDynamic(page.template) ? 'dyn' : page.template;
       const options = templateOptions(page.panels.length, page.template).map((t) => [t, String(t)]);
@@ -342,7 +260,7 @@ export async function render(container, ctx) {
     }
 
     function draw() {
-      closeFraming?.();
+      framing.close();
       const pages = project.pages.filter((pg) => pg.panels.length);
       reviewing = reviewState(project) === 'review';
       sub.textContent = `> ${pages.length} sahifa // ${pages.reduce((k, pg) => k + pg.panels.length, 0)} kadr`;

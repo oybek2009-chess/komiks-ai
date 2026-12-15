@@ -425,3 +425,12 @@ textarea.is-generating::placeholder { color: var(--accent); opacity: 1; animatio
 .pframe-bar input[type=range] { flex: 1 1 80px; min-width: 60px; }
 .pframe-bar button { padding: 6px 10px; font-size: .7rem; }
 .count-hint { font: 600 .75rem/1 var(--mono); color: var(--muted, #8a8a80); align-self: center; }
+
+/* KOMIKS KO'RINISHI extras: styled borders drawn as SVG, page texture/shadows under the panels,
+   page number and the safe-area guide over them (same geometry as the PNG/PDF export) */
+.panel.sborder:not(.poly) { border-width: 0; overflow: visible; }
+.panel.sborder:not(.poly) > .pclip { border-radius: inherit; }
+.page-texture, .page-under, .page-over { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.page-under { overflow: visible; }
+.page-over { z-index: 12; overflow: visible; }
+.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
