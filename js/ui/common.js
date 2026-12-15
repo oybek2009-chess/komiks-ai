@@ -115,3 +115,11 @@ export function subline(text = '') {
   p.setAttribute('aria-hidden', 'true');
   return p;
 }
+
+// "Harakatni kamaytirish" (Umumiy): a class on <html> that switches CSS animations off; JS
+// animations check reducedMotion(), which also follows the system preference.
+export function applyMotionSetting(on) {
+  document.documentElement.classList.toggle('reduce-motion', !!on);
+}
+export const reducedMotion = () => document.documentElement.classList.contains('reduce-motion')
+  || !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;

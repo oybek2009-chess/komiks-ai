@@ -103,7 +103,7 @@ export async function render(container, ctx) {
   async function createFull() {
     const text = idea.value.trim();
     if (!text) { toast("Avval g'oyani yozing", 'error'); idea.focus(); return; }
-    const project = createProject(nameFromIdea(text), { review: loadSettings().comic.gen.review });
+    const project = createProject(nameFromIdea(text), { review: loadSettings().comic.gen.review, style: loadSettings().general.defaultStyle });
     project.idea = text;
     project.pageCountTarget = clampPageCount(count.value);
     ensurePageCount(project, loadSettings().comic.panel.perPage); // panels = pages x panels per page
@@ -117,7 +117,8 @@ export async function render(container, ctx) {
 
   // Advanced path: an empty project, script written by hand on the Script screen.
   async function createBlank() {
-    const project = createProject('Yangi komiks', { review: loadSettings().comic.gen.review });
+    const s = loadSettings(); // Umumiy: default style and page count of new projects
+    const project = createProject('Yangi komiks', { review: s.comic.gen.review, style: s.general.defaultStyle, pages: s.general.defaultPages, perPage: s.comic.panel.perPage });
     await saveProject(project);
     ctx.navigate('script', project.id);
   }
@@ -135,7 +136,8 @@ export async function render(container, ctx) {
   }
 
   async function remove(p) {
-    const ok = await confirmDialog("Loyihani o'chirish", `"${p.name}" va uning rasmlari o'chiriladi. Davom etasizmi?`, "O'chirish");
+    const ok = !loadSettings().general.confirmDelete // Umumiy: "Loyihani o'chirishdan oldin so'rash"
+      || await confirmDialog("Loyihani o'chirish", `"${p.name}" va uning rasmlari o'chiriladi. Davom etasizmi?`, "O'chirish");
     if (!ok) return;
     await deleteProject(p.id);
     toast("Loyiha o'chirildi", 'ok');
@@ -158,7 +160,7 @@ export async function render(container, ctx) {
   const idea = el('textarea', { rows: 4, placeholder: "Masalan: 1000-darajali qahramon qayta tug'ilib, 1-sinfga boradi" });
   idea.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) createFull(); });
   const assist = attachIdeaAssist(idea, { getLanguage: () => lang.value });
-  const count = el('input', { type: 'number', min: PAGE_LIMITS[0], max: PAGE_LIMITS[1], value: PAGE_LIMITS[0] });
+  const count = el('input', { type: 'number', min: PAGE_LIMITS[0], max: PAGE_LIMITS[1], value: loadSettings().general.defaultPages });
   count.setAttribute('aria-label', `Sahifalar soni (${PAGE_LIMITS[0]}-${PAGE_LIMITS[1]})`);
   const countHint = el('span', { className: 'count-hint' });
   const updateHint = () => {

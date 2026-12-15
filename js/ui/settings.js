@@ -1,18 +1,30 @@
-import { loadSettings, saveSettings, normalizeOrder } from '../store/settings.js';
-import { toast } from './dialogs.js';
-import { el, screenTitle, subline } from './common.js';
+import {
+  loadSettings, saveSettings, normalizeOrder, exportSettings, importSettings, resetSettings, PAGE_COUNT_LIMITS,
+} from '../store/settings.js';
+import { DEFAULTS } from '../core/defaults.js';
+import { toast, confirmDialog } from './dialogs.js';
+import { el, screenTitle, subline, applyMotionSetting } from './common.js';
 import { icon, iconButton } from './icons.js';
 import { puterSignIn, puterSignOut, puterStatus } from '../ai/providers/puter.js';
 import { savePuterConsent } from './puterConsent.js';
-import { mountComicSettings } from './comicSettings.js';
+import { mountComicSettings, COMIC_SECTION_INDEX } from './comicSettings.js';
+import { foldable, sectionIndex, searchBox } from './settingsNav.js';
+import { hint } from './csControls.js';
+import { downloadBlob } from '../export/export.js';
 
 const LABELS = { server: 'Komiks server', gemini: 'Gemini', openai: 'OpenAI', pollinations: 'Pollinations' };
 
+const lab = (row, label) => { row.dataset.label = label; return row; };
+const field = (label, control) => lab(el('label', { className: 'field' }, el('span', { textContent: label }), control), label);
+const check = (label, box) => lab(el('label', { className: 'check' }, box, el('span', { textContent: label })), label);
+
 let sectionNo = 0;
-const section = (title, ...children) => {
+// A top-level card whose body folds away (open/closed remembered); id: jump-link target.
+const section = (id, title, ...children) => {
   const h = el('h2', { textContent: title });
   h.dataset.num = String(++sectionNo).padStart(2, '0');
-  return el('section', { className: 'card settings-card' }, h, ...children);
+  const d = foldable(id, [h], el('div', { className: 'fold-body' }, ...children), { className: 'fold', title, defaultOpen: true });
+  return el('section', { className: 'card settings-card', id: `s-${id}` }, d);
 };
 
 export function render(container) {
@@ -23,7 +35,7 @@ export function render(container) {
 
   // --- keys
   const keyInputs = {};
-  const keys = section('API kalitlari');
+  const keys = [];
   for (const p of ['gemini', 'openai', 'pollinations']) {
     const input = el('input', { type: 'password', value: s.keys[p], autocomplete: 'off', spellcheck: false });
     keyInputs[p] = input;
@@ -39,19 +51,28 @@ export function render(container) {
       toggle.replaceChildren(icon(show ? 'eyeOff' : 'eye'));
     };
     const label = p === 'pollinations' ? `${LABELS[p]} token (ixtiyoriy)` : `${LABELS[p]} kaliti`;
-    keys.append(el('label', { className: 'field' }, el('span', { textContent: label }), el('div', { className: 'key-row' }, input, toggle)));
+    keys.push(field(label, el('div', { className: 'key-row' }, input, toggle)));
   }
-  keys.append(el('p', { className: 'muted', textContent: 'Kalitlar faqat shu brauzerda saqlanadi.' }));
+  const keysCard = section('keys', 'API kalitlari', ...keys,
+    el('p', { className: 'muted', textContent: 'Kalitlar faqat shu brauzerda saqlanadi va sozlamalar eksportiga kirmaydi.' }));
 
   // --- proxy
   const proxyInput = el('input', { type: 'url', value: s.proxyUrl, placeholder: 'https://...workers.dev', autocomplete: 'off', spellcheck: false });
-  const server = section('Server',
-    el('label', { className: 'field' }, el('span', { textContent: 'Server manzili (proxy)' }), proxyInput),
+  const server = section('server', 'Server',
+    hint(field('Server manzili (proxy)', proxyInput), "Bepul Komiks serveri (Cloudflare Worker) manzili"),
     el('p', { className: 'muted', textContent: "Bo'sh qoldirilsa standart server ishlatiladi" }));
 
-  // --- order
+  // --- order and on/off per provider (a provider switched off is skipped by the chain)
   let order = normalizeOrder(s.order);
+  const off = new Set(s.disabledProviders);
   const orderBox = el('ol', { className: 'order' });
+  const onOff = (p) => {
+    const box = el('input', { type: 'checkbox', checked: !off.has(p), className: 'order-on' });
+    box.setAttribute('aria-label', `${LABELS[p]}: yoqilgan`);
+    box.title = "O'chirilsa, bu xizmat ishlatilmaydi";
+    box.onchange = () => { if (box.checked) off.delete(p); else off.add(p); box.closest('li')?.classList.toggle('off', !box.checked); };
+    return box;
+  };
   function drawOrder(focusKey) {
     orderBox.replaceChildren();
     const movable = order.filter((p) => p !== 'pollinations');
@@ -63,12 +84,12 @@ export function render(container) {
       down.onclick = () => move(1, `${p}:down`);
       up.dataset.key = `${p}:up`;
       down.dataset.key = `${p}:down`;
-      orderBox.append(el('li', {}, el('span', { className: 'grip', ariaHidden: 'true' }, '⋮⋮'),
-        el('span', { className: 'num', textContent: String(i + 1) }), el('span', { className: 'name', textContent: LABELS[p] }), up, down));
+      orderBox.append(lab(el('li', { className: off.has(p) ? 'off' : '' }, el('span', { className: 'grip', ariaHidden: 'true' }, '⋮⋮'),
+        el('span', { className: 'num', textContent: String(i + 1) }), el('span', { className: 'name', textContent: LABELS[p] }), onOff(p), up, down), `${LABELS[p]} provayder`));
     });
-    orderBox.append(el('li', { className: 'pinned' }, el('span', { className: 'grip', ariaHidden: 'true' }),
+    orderBox.append(lab(el('li', { className: `pinned${off.has('pollinations') ? ' off' : ''}` }, el('span', { className: 'grip', ariaHidden: 'true' }),
       el('span', { className: 'num', textContent: String(movable.length + 1) }),
-      el('span', { className: 'name', textContent: `${LABELS.pollinations} (doim oxirida)` })));
+      el('span', { className: 'name', textContent: `${LABELS.pollinations} (doim oxirida)` }), onOff('pollinations')), 'Pollinations provayder'));
     // keep keyboard focus on the moved row's button (or its sibling when it became disabled)
     if (focusKey) {
       const b = orderBox.querySelector(`[data-key="${focusKey}"]`);
@@ -76,8 +97,8 @@ export function render(container) {
     }
   }
   drawOrder();
-  const orderCard = section('Provayderlar tartibi', orderBox,
-    el('p', { className: 'muted', textContent: "Keyin: Puter (roziligingiz bilan), oxirida Pollinations." }));
+  const orderCard = section('order', 'Provayderlar tartibi', orderBox,
+    el('p', { className: 'muted', textContent: "Keyin: Puter (roziligingiz bilan), oxirida Pollinations. Belgisi olingan xizmat ishlatilmaydi." }));
 
   // --- Puter ("user pays"): its script loads only after the user connects
   const puterOn = el('input', { type: 'checkbox', checked: s.puter.enabled });
@@ -104,53 +125,110 @@ export function render(container) {
     saveSettings({ ...cur, puter: { ...cur.puter, enabled: puterOn.checked } });
   };
   drawPuter();
-  const puterCard = section('Puter',
-    el('div', { className: 'row puter-row' }, el('span', { textContent: 'Holat:' }), puterState, puterBtn),
-    el('label', { className: 'check' }, puterOn, el('span', { textContent: 'Bepul limit tugaganda Puter orqali davom etish' })),
+  const puterCard = section('puter', 'Puter',
+    lab(el('div', { className: 'row puter-row' }, el('span', { textContent: 'Holat:' }), puterState, puterBtn), 'Puter holat ulanish'),
+    check('Bepul limit tugaganda Puter orqali davom etish', puterOn),
     el('p', { className: 'muted', textContent: "Rasmlar sizning bepul Puter hisobingizdan chiziladi. Puter skripti faqat ulanganingizdan keyin yuklanadi." }));
 
   // --- models
   const modelInputs = {};
-  const models = section('Modellar');
+  const models = section('models', 'Modellar');
+  const modelsBody = models.querySelector('.fold-body');
   for (const p of ['gemini', 'openai', 'pollinations']) {
     modelInputs[p] = {};
     const row = el('div', { className: 'model-row' });
     for (const k of Object.keys(s.models[p])) {
       const input = el('input', { type: 'text', value: s.models[p][k], spellcheck: false });
       modelInputs[p][k] = input;
-      row.append(el('label', { className: 'field' }, el('span', { textContent: `${LABELS[p]} — ${k === 'text' ? 'matn' : 'rasm'}` }), input));
+      row.append(field(`${LABELS[p]} — ${k === 'text' ? 'matn' : 'rasm'}`, input));
     }
-    models.append(row);
+    modelsBody.append(row);
   }
 
-  // --- language, paid
+  // --- general: language, paid, defaults of new projects, behaviour, settings file
+  const g = s.general;
   const lang = el('select', {});
   for (const [v, t] of [['uz', "O'zbekcha"], ['ru', 'Ruscha'], ['en', 'Inglizcha']]) lang.append(el('option', { value: v, textContent: t, selected: v === s.language }));
   const paid = el('input', { type: 'checkbox', checked: s.askBeforePaid });
-  const general = section('Umumiy',
-    el('label', { className: 'field' }, el('span', { textContent: 'Til' }), lang),
-    el('label', { className: 'check' }, paid, el('span', { textContent: "Pullik provayderga o'tishdan oldin so'rash" })));
+  const style = el('select', {});
+  for (const v of DEFAULTS.styles) style.append(el('option', { value: v, textContent: v, selected: v === g.defaultStyle }));
+  const pages = el('input', { type: 'number', min: PAGE_COUNT_LIMITS[0], max: PAGE_COUNT_LIMITS[1], value: g.defaultPages, className: 'cs-num' });
+  const confirmDel = el('input', { type: 'checkbox', checked: g.confirmDelete });
+  const ideaTab = el('input', { type: 'checkbox', checked: g.ideaTab });
+  const motion = el('input', { type: 'checkbox', checked: g.reduceMotion });
+
+  const fileInput = el('input', { type: 'file', accept: 'application/json,.json', hidden: true });
+  const exportBtn = el('button', { type: 'button', className: 'cs-reset', textContent: 'Sozlamalarni eksport (.json)' });
+  exportBtn.title = "Saqlangan sozlamalar faylga yoziladi; API kalitlari hech qachon kirmaydi";
+  exportBtn.onclick = () => downloadBlob(new Blob([exportSettings(loadSettings())], { type: 'application/json' }), 'komiks-ai-sozlamalar.json');
+  const importBtn = el('button', { type: 'button', className: 'cs-reset', textContent: 'Import (.json)', onclick: () => fileInput.click() });
+  importBtn.title = "Fayldagi sozlamalar tekshirib yuklanadi; API kalitlaringiz o'zgarmaydi";
+  fileInput.onchange = async () => {
+    const f = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!f) return;
+    try {
+      saveSettings(importSettings(loadSettings(), await f.text()));
+      applyMotionSetting(loadSettings().general.reduceMotion);
+      toast('Sozlamalar yuklandi', 'ok');
+      render(container);
+    } catch { toast('Fayl mos emas', 'error'); }
+  };
+  const resetBtn = el('button', { type: 'button', className: 'cs-reset danger-outline', textContent: 'Hammasini standartga qaytarish' });
+  resetBtn.onclick = async () => {
+    if (!(await confirmDialog('Hammasini standartga qaytarish?', "Barcha sozlamalar standart qiymatga qaytadi. API kalitlari saqlanib qoladi.", 'Qaytarish'))) return;
+    saveSettings(resetSettings(loadSettings()));
+    applyMotionSetting(false);
+    toast('Standart sozlamalar tiklandi', 'ok');
+    render(container);
+  };
+
+  const general = section('general', 'Umumiy',
+    field('Til', lang),
+    check("Pullik provayderga o'tishdan oldin so'rash", paid),
+    hint(field('Yangi loyiha uslubi', style), "Yangi loyihalar shu uslub bilan ochiladi"),
+    hint(field(`Yangi loyiha sahifalari (${PAGE_COUNT_LIMITS[0]}-${PAGE_COUNT_LIMITS[1]})`, pages), "Loyihalar ekranidagi sahifa sonining boshlang'ich qiymati"),
+    check("Loyihani o'chirishdan oldin so'rash", confirmDel),
+    hint(check("Tab bilan g'oya yozish", ideaTab), "G'oya maydonida Tab tugmasi AI g'oya yozadi"),
+    hint(check('Harakatni kamaytirish (animatsiyalarsiz)', motion), "Barcha animatsiya va o'tishlar o'chiriladi"),
+    lab(el('div', { className: 'cs-tools' }, exportBtn, importBtn, resetBtn, fileInput), 'Sozlamalarni eksport import standartga qaytarish'));
 
   const save = el('button', { type: 'button', className: 'primary', textContent: 'Saqlash' });
   save.onclick = () => {
+    const cur = loadSettings();
     const next = {
+      ...cur, // Puter, the comic look and caps save themselves; keep what they stored
       keys: Object.fromEntries(Object.entries(keyInputs).map(([p, i]) => [p, i.value.trim()])),
       proxyUrl: proxyInput.value.trim(),
       order,
+      disabledProviders: [...off],
       models: Object.fromEntries(Object.entries(modelInputs).map(([p, m]) => [p, Object.fromEntries(Object.entries(m).map(([k, i]) => [k, i.value]))])),
       language: lang.value,
       askBeforePaid: paid.checked,
-      puter: loadSettings().puter, // saved by its own controls
-      // the "Komiks ko'rinishi" part autosaves itself; keep what it stored
-      comicCaps: loadSettings().comicCaps,
-      comic: loadSettings().comic,
+      general: {
+        defaultStyle: style.value, defaultPages: Number(pages.value), confirmDelete: confirmDel.checked,
+        ideaTab: ideaTab.checked, reduceMotion: motion.checked,
+      },
     };
-    try { saveSettings(next); toast('Sozlamalar saqlandi', 'ok'); } catch { toast('Saqlab bo\'lmadi', 'error'); }
+    try {
+      saveSettings(next);
+      applyMotionSetting(loadSettings().general.reduceMotion);
+      pages.value = loadSettings().general.defaultPages;
+      toast('Sozlamalar saqlandi', 'ok');
+    } catch { toast('Saqlab bo\'lmadi', 'error'); }
   };
-  form.append(keys, server, orderCard, puterCard, models, general, el('div', { className: 'save-bar' }, save), mountComicSettings());
+
+  const comic = mountComicSettings();
+  form.append(keysCard, server, orderCard, puterCard, models, general, el('div', { className: 'save-bar' }, save), comic);
+  const index = sectionIndex([
+    { id: 'keys', label: 'Kalitlar' }, { id: 'server', label: 'Server' }, { id: 'order', label: 'Provayderlar' },
+    { id: 'puter', label: 'Puter' }, { id: 'models', label: 'Modellar' }, { id: 'general', label: 'Umumiy' },
+    ...COMIC_SECTION_INDEX.map((c) => ({ id: `c-${c.id}`, label: c.label })),
+  ]);
+  const head = el('div', { className: 'settings-head' }, searchBox(form), index);
 
   const root = el('section', { className: 'screen screen-settings' }, screenTitle('Sozlamalar'),
-    subline('> kalitlar faqat shu brauzerda // 4 provayder'), form);
+    subline('> kalitlar faqat shu brauzerda // 4 provayder'), head, form);
   root.dataset.scn = '06';
   container.replaceChildren(root);
 }

@@ -59,8 +59,8 @@ export function drawPageNumber(ctx, n, pageNo, bg) {
 export function drawGuides(ctx) {
   const m = PAGE.margin;
   ctx.save();
-  ctx.setLineDash?.([18, 12]);
-  ctx.lineWidth = 3;
+  ctx.setLineDash?.([36, 24]);
+  ctx.lineWidth = 6;
   ctx.strokeStyle = '#ff2d6f';
   ctx.strokeRect(m, m, PAGE.width - 2 * m, PAGE.height - 2 * m);
   ctx.restore();

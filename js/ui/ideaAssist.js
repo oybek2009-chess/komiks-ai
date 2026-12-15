@@ -4,14 +4,13 @@ import { loadSettings } from '../store/settings.js';
 import { textTemperature } from '../core/genopts.js';
 import { makeChain } from './aiRun.js';
 import { toast } from './dialogs.js';
-import { el } from './common.js';
+import { el, reducedMotion } from './common.js';
 
 const HINT = "Tab — AI g'oya yozadi · 🎲 — yangisi";
 const HINT_NO_TAB = "🎲 — AI g'oya yozadi";
 const tabOn = () => loadSettings().general.ideaTab; // Umumiy: "Tab bilan g'oya"
 const BUSY = "G'OYA YOZILMOQDA…";
 
-const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 // "Tab writes an idea" for an idea textarea. Tab (empty field, or an untouched AI idea) and the
 // 🎲 button ask the AI for a fresh idea; text the user typed is sent as a seed to expand.

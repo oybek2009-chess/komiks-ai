@@ -17,7 +17,7 @@ import { confirmPuter } from './puterConsent.js';
 import { confirmDialog, toast } from './dialogs.js';
 import { downloadPagePNG, downloadPDF, withBusy } from '../export/export.js';
 import { mountBubble, mountConnectors, mountSfx, openPanelEditor, closePanelEditors } from './bubbleEditor.js';
-import { el, chipGroup, projectScreen, takeAutoStart, projectChanged, subline, trackWrite } from './common.js';
+import { el, chipGroup, projectScreen, takeAutoStart, projectChanged, subline, trackWrite, reducedMotion } from './common.js';
 import { reviewState } from '../core/uihelpers.js';
 import { icon, iconButton, busyTarget } from './icons.js';
 
@@ -290,7 +290,7 @@ export async function render(container, ctx) {
       if (!first) return;
       first.tabIndex = -1;
       first.focus({ preventScroll: true });
-      first.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      first.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
     }
 
     function onProgress(p) {

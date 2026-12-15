@@ -434,3 +434,35 @@ textarea.is-generating::placeholder { color: var(--accent); opacity: 1; animatio
 .page-under { overflow: visible; }
 .page-over { z-index: 12; overflow: visible; }
 .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+
+/* ---------- settings: index, search, folding sections, hints ---------- */
+.settings-head {
+  position: sticky; top: var(--topbar-h, 64px); z-index: 30; display: grid; gap: 8px;
+  margin: 0 0 16px; padding: 10px 0; background: var(--bg); border-bottom: 1px solid var(--line);
+}
+.settings-find { display: flex; align-items: center; gap: 10px; }
+.settings-search { flex: 1; min-width: 0; padding: 9px 12px; font-family: var(--mono); }
+.settings-hits { font: 700 .72rem/1 var(--mono); color: var(--muted); white-space: nowrap; }
+.settings-index { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+.settings-index a {
+  flex: none; padding: 5px 10px; border: 1px solid var(--line); color: var(--muted); text-decoration: none;
+  font: 700 .68rem/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+}
+.settings-index a:hover, .settings-index a:focus-visible { color: var(--accent); border-color: var(--accent); }
+.settings-card { scroll-margin-top: 170px; }
+.cs-section { scroll-margin-top: 170px; }
+.fold > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 10px; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: "−"; margin-left: auto; font: 700 1rem/1 var(--mono); color: var(--muted); }
+.fold:not([open]) > summary::after { content: "+"; }
+.fold:not([open]) > summary h2 { margin-bottom: 0; }
+.fold-body { display: grid; gap: 12px; }
+.hint {
+  display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: 4px; border: 1px solid var(--line);
+  border-radius: 50%; font: 700 .62rem/1 var(--mono); color: var(--muted); cursor: help; vertical-align: middle; text-transform: none;
+}
+.hint:hover, .hint:focus-visible { color: var(--accent); border-color: var(--accent); }
+.cs-text input { font-family: var(--mono); }
+.order li.off .name, .order li.off .num { opacity: .45; text-decoration: line-through; }
+.order .order-on { width: 18px; height: 18px; accent-color: var(--accent); }
+.danger-outline:hover:not(:disabled) { border-color: #ff5a5a; color: #ff5a5a; }

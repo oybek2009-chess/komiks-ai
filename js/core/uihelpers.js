@@ -137,3 +137,27 @@ export function nameFromIdea(idea) {
   const space = s.slice(0, 41).lastIndexOf(' ');
   return `${space >= 15 ? s.slice(0, space) : s.slice(0, 40)}…`;
 }
+
+// ---- Settings screen: search and remembered open/closed sections ----
+const fold = (s) => String(s ?? '').toLowerCase().replace(/[ʻʼ‘’`´]/g, "'");
+
+// True when every word of the query appears in the text (case and apostrophe style ignored).
+export function matchesQuery(text, query) {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  if (text === null || text === undefined) return false;
+  const t = fold(text);
+  return words.every((w) => t.includes(w));
+}
+
+export const OPEN_KEY = 'komiks-ai:settings-open';
+export function loadOpenSections() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(OPEN_KEY));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    return Object.fromEntries(Object.entries(raw).filter(([, v]) => typeof v === 'boolean'));
+  } catch { return {}; }
+}
+export function saveOpenSection(id, open) {
+  try { localStorage.setItem(OPEN_KEY, JSON.stringify({ ...loadOpenSections(), [id]: !!open })); } catch { /* storage full or off */ }
+}

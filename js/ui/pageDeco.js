@@ -89,7 +89,7 @@ export function pageOverlay(n, look, bg) {
   }
   if (look.safeArea) {
     const m = PAGE.margin;
-    svg.append(svgEl('rect', { x: m, y: m, width: PAGE.width - 2 * m, height: PAGE.height - 2 * m, fill: 'none', stroke: '#ff2d6f', 'stroke-width': 3, 'stroke-dasharray': '18 12' }));
+    svg.append(svgEl('rect', { x: m, y: m, width: PAGE.width - 2 * m, height: PAGE.height - 2 * m, fill: 'none', stroke: '#ff2d6f', 'stroke-width': 6, 'stroke-dasharray': '36 24' }));
   }
   return svg;
 }

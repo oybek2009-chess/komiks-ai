@@ -14,9 +14,10 @@ export function uid() {
 }
 
 // review: the "Komiks ko'rinishi" default for the per-panel review step (settings.comic.gen.review).
-export function createProject(name, { review = false } = {}) {
+// style, pages, perPage (Umumiy): the default style and page count of new projects.
+export function createProject(name, { review = false, style, pages, perPage = 4 } = {}) {
   const now = Date.now();
-  return {
+  const project = {
     id: uid(),
     name,
     createdAt: now,
@@ -33,6 +34,9 @@ export function createProject(name, { review = false } = {}) {
     reviewBeforeImages: review === true,
     pages: [{ id: uid(), template: 4, panels: [] }],
   };
+  if (DEFAULTS.styles.includes(style)) project.style = style;
+  if (pages !== undefined) { project.pageCountTarget = clampPageCount(pages); ensurePageCount(project, perPage); }
+  return project;
 }
 
 export function serializeProject(project, images) {

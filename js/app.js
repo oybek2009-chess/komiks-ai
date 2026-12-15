@@ -6,6 +6,8 @@ import * as style from './ui/style.js';
 import * as comic from './ui/comic.js';
 import { parseHash } from './core/route.js';
 import { toast } from './ui/dialogs.js';
+import { applyMotionSetting } from './ui/common.js';
+import { loadSettings } from './store/settings.js';
 import { getProject, sweepOrphanImagesSoon } from './store/db.js';
 import { needsDrawing, formatClock } from './core/uihelpers.js';
 
@@ -67,10 +69,15 @@ async function renderRoute() {
   }
 }
 
+applyMotionSetting(loadSettings().general.reduceMotion); // Umumiy: "Harakatni kamaytirish"
 window.addEventListener('hashchange', renderRoute);
 const topbar = document.querySelector('.topbar');
 const onScroll = () => topbar?.classList.toggle('scrolled', window.scrollY > 4);
 window.addEventListener('scroll', onScroll, { passive: true });
+// --topbar-h: sticky bars below the header (the settings index) sit right under it
+const setTopbarH = () => document.documentElement.style.setProperty('--topbar-h', `${topbar?.offsetHeight ?? 0}px`);
+if (topbar && globalThis.ResizeObserver) new ResizeObserver(setTopbarH).observe(topbar);
+setTopbarH();
 onScroll();
 renderRoute();
 sweepOrphanImagesSoon(); // free blobs left by redraws/deletes in earlier sessions

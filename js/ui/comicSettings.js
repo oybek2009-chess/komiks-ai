@@ -1,20 +1,24 @@
-// Settings screen part "KOMIKS KO'RINISHI": page, panels, lettering, SFX, export and generation
-// options with a live mini-page preview drawn by render.js. Autosaves settings.comic (API keys
-// are never part of it, nor of its .json export). Text only: no innerHTML.
+// Settings screen part "KOMIKS KO'RINISHI": page, panels, lettering, captions, SFX, export,
+// generation and story options with a live mini-page preview drawn by render.js. Autosaves
+// settings.comic (API keys are never part of it, nor of its .json export). Text only: no innerHTML.
 import { loadSettings, saveSettings } from '../store/settings.js';
-import {
-  COMIC_DEFAULTS, PAGE_PRESETS, LIMITS, normalizeComicSettings, pageConfig, comicLook,
-} from '../core/comicsettings.js';
+import { COMIC_DEFAULTS, normalizeComicSettings, pageConfig, comicLook, layoutAllow } from '../core/comicsettings.js';
 import { PAGE, setPageConfig, dynamicVariants } from '../core/layout.js';
 import { drawPage, measureText } from '../export/render.js';
 import { downloadBlob } from '../export/export.js';
 import { toast } from './dialogs.js';
 import { el } from './common.js';
-
-import { seg, slider, colour, toggle } from './csControls.js';
+import { comicSections } from './csSections.js';
+import { foldable } from './settingsNav.js';
 import { previewPage, previewTemplate, sampleBitmaps } from './csPreview.js';
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
+
+// Section ids and titles (the settings index links to them).
+export const COMIC_SECTION_INDEX = [
+  ['sahifa', 'Sahifa'], ['kadr', 'Kadr'], ['pufak', 'Pufak'], ['izoh', 'Izoh'], ['sfx', 'SFX'],
+  ['eksport', 'Eksport'], ['yaratish', 'Yaratish'], ['ssenariy', "Ssenariy va g'oya"],
+].map(([id, label]) => ({ id, label }));
 
 // mountComicSettings() -> <section> (autosaves on every change).
 export function mountComicSettings() {
@@ -46,13 +50,13 @@ export function mountComicSettings() {
     const keep = { ...PAGE };
     try {
       setPageConfig(pageConfig(comic));
-      const t = previewTemplate(comic, dynamicVariants(4)[0]?.id ?? 4);
+      const t = previewTemplate(comic, dynamicVariants(4, layoutAllow(comic))[0]?.id ?? 4);
       const W = 240, H = Math.round((W * PAGE.height) / PAGE.width);
       canvas.width = W * 2; canvas.height = H * 2; // crisp on high-density screens
       canvas.style.aspectRatio = `${PAGE.width} / ${PAGE.height}`;
       const ctx = canvas.getContext('2d');
       ctx.setTransform((W * 2) / PAGE.width, 0, 0, (H * 2) / PAGE.height, 0, 0);
-      drawPage(ctx, previewPage(t), { bitmaps, measure: measureText, upper: caps, look: comicLook(comic) });
+      drawPage(ctx, previewPage(t), { bitmaps, measure: measureText, upper: caps, look: comicLook(comic), pageNo: 1, guides: true });
     } finally {
       setPageConfig({ ...keep, angle: pageConfig(loadSettings().comic).angle });
     }
@@ -62,67 +66,19 @@ export function mountComicSettings() {
   const bind = (control) => { syncers.push(control.sync); return control.row; };
   const at = (group, key) => [() => comic[group][key], (v) => { comic[group][key] = v; changed(); }];
 
-  let no = 0;
-  function section(title, group, ...rows) {
+  const sections = comicSections({ at, bind, caps: () => caps, setCaps: (v) => { caps = v; changed(); } }).map((s, i) => {
     const reset = el('button', { type: 'button', className: 'cs-reset', textContent: '↺ Standart' });
-    reset.setAttribute('aria-label', `${title}: standart qiymatlar`);
+    reset.setAttribute('aria-label', `${s.title}: standart qiymatlar`);
     reset.onclick = () => {
-      comic[group] = clone(COMIC_DEFAULTS[group]);
-      if (group === 'bubble') caps = false;
+      for (const g of s.groups) comic[g] = clone(COMIC_DEFAULTS[g]);
+      if (s.caps) caps = false;
       changed();
     };
-    const d = el('details', { className: 'cs-section', open: no === 0 },
-      el('summary', {}, el('span', { className: 'cs-num-h', textContent: `/${String(++no).padStart(2, '0')}` }), ` ${title}`),
-      el('div', { className: 'cs-body' }, ...rows, el('div', { className: 'cs-foot' }, reset)));
+    const d = foldable(`c-${s.id}`, [el('span', { className: 'cs-num-h', textContent: `/${String(i + 1).padStart(2, '0')}` }), ` ${s.title}`],
+      el('div', { className: 'cs-body' }, ...s.rows, el('div', { className: 'cs-foot' }, reset)), { title: s.title, defaultOpen: i === 0 });
+    d.id = `s-c-${s.id}`;
     return d;
-  }
-
-  const capsToggle = toggle('Komiks harflari (BOSH HARF)', () => caps, (v) => { caps = v; changed(); });
-  const sections = [
-    section('SAHIFA', 'page',
-      bind(seg("O'lcham", Object.entries(PAGE_PRESETS).map(([k, p]) => [k, p.label]), ...at('page', 'preset'))),
-      bind(slider('Chekka', LIMITS.margin, 'px', ...at('page', 'margin'))),
-      bind(slider('Kadrlar orasi', LIMITS.gutter, 'px', ...at('page', 'gutter'))),
-      bind(seg('Fon', [['white', 'Oq'], ['cream', 'Krem'], ['black', 'Qora'], ['custom', 'Boshqa']], ...at('page', 'bg'))),
-      bind(colour('Boshqa fon rangi', ...at('page', 'bgCustom')))),
-    section('KADR', 'panel',
-      bind(slider('Chegara qalinligi', LIMITS.border, 'px', ...at('panel', 'border'))),
-      bind(colour('Chegara rangi', ...at('panel', 'borderColor'))),
-      bind(seg('Qiyalik', [['flat', 'Tekis 0°'], ['mid', "O'rtacha"], ['sharp', 'Keskin ×1.5']], ...at('panel', 'angle'))),
-      bind(seg('Standart shablon', [['dyn', 'DINAMIK'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [6, '6']], ...at('panel', 'template'))),
-      bind(slider('Sahifadagi kadrlar (DINAMIK)', LIMITS.perPage, 'ta', ...at('panel', 'perPage'))),
-      bind(slider('Burchak yumaloqligi (to\'rtburchak kadr)', LIMITS.panelRadius, 'px', ...at('panel', 'radius')))),
-    section('PUFAKCHA', 'bubble',
-      bind(capsToggle),
-      bind(seg('Shrift', [['comic', 'Komiks'], ['sans', 'Sans'], ['serif', 'Serif'], ['hand', "Qo'lyozma"]], ...at('bubble', 'font'))),
-      bind(seg('Harf kattaligi', [['S', 'S'], ['M', 'M'], ['L', 'L']], ...at('bubble', 'fontScale'))),
-      bind(colour('Pufak foni', ...at('bubble', 'fill'))),
-      bind(colour('Matn va chiziq rangi', ...at('bubble', 'ink'))),
-      bind(slider('Pufak burchaklari', LIMITS.bubbleRadius, '%', ...at('bubble', 'radius')))),
-    section('IZOH', 'caption',
-      bind(colour('Izoh foni', ...at('caption', 'fill'))),
-      bind(colour('Izoh matni rangi', ...at('caption', 'ink'))),
-      bind(seg('Joylashuvi', [['top', 'Tepada'], ['bottom', 'Pastda']], ...at('caption', 'position')))),
-    section('SFX', 'sfx',
-      bind(toggle('Ovoz effektlarini chizish', ...at('sfx', 'enabled'))),
-      bind(seg("O'lchami", [['S', 'S'], ['M', 'M'], ['L', 'L']], ...at('sfx', 'size'))),
-      bind(toggle('Qiyshaytirib chizish (burilgan)', ...at('sfx', 'rotate'))),
-      bind(seg('Ranglar', [['classic', 'Klassik'], ['mono', 'Oq-qora'], ['fire', 'Olov'], ['cool', 'Sovuq']], ...at('sfx', 'palette')))),
-    section('EKSPORT', 'export',
-      bind(seg('PNG masshtabi', [[1, '1×'], [2, '2×'], [3, '3×']], ...at('export', 'pngScale'))),
-      (() => {
-        const input = el('input', { type: 'text', value: comic.export.filename, spellcheck: false });
-        input.setAttribute('aria-label', 'Fayl nomi shabloni');
-        input.onchange = () => { comic.export.filename = input.value; changed(); };
-        syncers.push(() => { if (document.activeElement !== input) input.value = comic.export.filename; });
-        return el('label', { className: 'field' }, el('span', { textContent: 'Fayl nomi: {nom} {sana} {sahifa}' }), input,
-          el('span', { className: 'muted', textContent: "PDF sahifasi tanlangan o'lchamga mos keladi." }));
-      })()),
-    section('GENERATSIYA', 'gen',
-      bind(seg('Rasm sifati', [['fast', 'Tez'], ['balanced', 'Muvozanat'], ['best', 'Sifatli']], ...at('gen', 'quality'))),
-      bind(toggle("Yangi loyihada avval kadrlarni ko'rib chiqish", ...at('gen', 'review'))),
-      bind(seg('Xato bo\'lsa qayta urinish', [[0, '0'], [1, '1'], [2, '2'], [3, '3']], ...at('gen', 'retries')))),
-  ];
+  });
 
   const resetAll = el('button', { type: 'button', className: 'cs-reset', textContent: 'Standartga qaytarish' });
   resetAll.onclick = () => { comic = clone(COMIC_DEFAULTS); caps = false; changed(); };
