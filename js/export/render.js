@@ -4,6 +4,7 @@ import {
   sfxLayout, normalizeSfxList,
 } from '../core/comicmath.js';
 import { fitPageOverlays } from '../core/panelfit.js';
+import { LOOK_EXTRA_DEFAULTS } from '../core/comicextra.js';
 
 export const PANEL_FILL = '#e4e1d6';
 export const BORDER = 6;
@@ -14,6 +15,7 @@ export const INSET_RING = 6;
 export const DEFAULT_LOOK = Object.freeze({
   bg: '#ffffff', border: BORDER, borderColor: INK, panelRadius: 0, sfx: true, sfxScale: 1, sfxRotate: true, sfxPalette: 'classic',
   bubble: DEFAULT_BUBBLE_STYLE,
+  ...LOOK_EXTRA_DEFAULTS,
 });
 
 let measureCtx = null;

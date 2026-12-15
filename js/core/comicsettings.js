@@ -2,6 +2,8 @@
 // Pure: defaults, validation and the derived values the layout, renderer and export use.
 // The defaults reproduce the original fixed page exactly (1600x2263, margin 48, gutter 24).
 import { INK, CAPTION_FILL, BUBBLE_FONTS, FONT_SCALES, SFX_PALETTES, DEFAULT_BUBBLE_STYLE } from './comicmath.js';
+import { obj, color, oneOf, int } from './norm.js';
+import { EXTRA_DEFAULTS, normalizeExtra, lookExtra } from './comicextra.js';
 
 export const PAGE_PRESETS = {
   a4p: { label: 'A4 tik', width: 1600, height: 2263, pdf: { format: 'a4', orientation: 'portrait' } },
@@ -20,28 +22,24 @@ export const LIMITS = {
   margin: [0, 80], gutter: [4, 40], border: [0, 12], perPage: [2, 6], bubbleRadius: [0, 100], panelRadius: [0, 40], retries: [0, 3],
 };
 
+const X = EXTRA_DEFAULTS;
 export const COMIC_DEFAULTS = Object.freeze({
-  page: Object.freeze({ preset: 'a4p', margin: 48, gutter: 24, bg: 'white', bgCustom: '#ffffff' }),
-  panel: Object.freeze({ border: 6, borderColor: INK, angle: 'mid', template: 'dyn', perPage: 4, radius: 0 }),
+  page: Object.freeze({ preset: 'a4p', margin: 48, gutter: 24, bg: 'white', bgCustom: '#ffffff', ...X.page }),
+  panel: Object.freeze({ border: 6, borderColor: INK, angle: 'mid', template: 'dyn', perPage: 4, radius: 0, ...X.panel }),
   bubble: Object.freeze({ font: 'comic', fontScale: 'M', fill: '#ffffff', ink: INK, radius: 100 }),
+  lettering: X.lettering, // more bubble typography: outline, padding, line height, alignment...
   caption: Object.freeze({ fill: CAPTION_FILL, ink: INK, position: 'top' }),
-  sfx: Object.freeze({ enabled: true, size: 'M', rotate: true, palette: 'classic' }),
-  export: Object.freeze({ pngScale: 1, filename: '{nom}' }),
-  gen: Object.freeze({ quality: 'balanced', review: false, retries: 0 }),
+  captionStyle: X.captionStyle, // caption font, size, box / strip / none, italic, border
+  sfx: Object.freeze({ enabled: true, size: 'M', rotate: true, palette: 'classic', ...X.sfx }),
+  export: Object.freeze({ pngScale: 1, filename: '{nom}', ...X.export }),
+  gen: Object.freeze({ quality: 'balanced', review: false, retries: 0, ...X.gen }),
+  story: X.story, // "Ssenariy va g'oya": options of the idea, script and split prompts
 });
-
-const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
-const HEX = /^#[0-9a-f]{6}$/i;
-const color = (v, d) => (typeof v === 'string' && HEX.test(v.trim()) ? v.trim().toLowerCase() : d);
-const oneOf = (v, list, d) => (list.includes(v) ? v : d);
-function int(v, [lo, hi], d) {
-  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
-  return typeof n === 'number' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d;
-}
 
 export function normalizeComicSettings(raw) {
   const r = obj(raw);
   const D = COMIC_DEFAULTS;
+  const x = normalizeExtra(r);
   const p = obj(r.page), k = obj(r.panel), s = obj(r.sfx), e = obj(r.export), g = obj(r.gen), b = obj(r.bubble), c = obj(r.caption);
   const tpl = TEMPLATE_CHOICES.includes(k.template) ? k.template : D.panel.template;
   const name = typeof e.filename === 'string' && e.filename.trim() ? e.filename.trim().slice(0, 80) : D.export.filename;
@@ -52,6 +50,7 @@ export function normalizeComicSettings(raw) {
       gutter: int(p.gutter, LIMITS.gutter, D.page.gutter),
       bg: oneOf(p.bg, [...Object.keys(PAGE_BGS), 'custom'], D.page.bg),
       bgCustom: color(p.bgCustom, D.page.bgCustom),
+      ...x.page,
     },
     panel: {
       border: int(k.border, LIMITS.border, D.panel.border),
@@ -60,6 +59,7 @@ export function normalizeComicSettings(raw) {
       template: tpl,
       perPage: int(k.perPage, LIMITS.perPage, D.panel.perPage),
       radius: int(k.radius, LIMITS.panelRadius, D.panel.radius),
+      ...x.panel,
     },
     bubble: {
       font: oneOf(b.font, Object.keys(BUBBLE_FONTS), D.bubble.font),
@@ -68,26 +68,32 @@ export function normalizeComicSettings(raw) {
       ink: color(b.ink, D.bubble.ink),
       radius: int(b.radius, LIMITS.bubbleRadius, D.bubble.radius),
     },
+    lettering: x.lettering,
     caption: {
       fill: color(c.fill, D.caption.fill),
       ink: color(c.ink, D.caption.ink),
       position: oneOf(c.position, ['top', 'bottom'], D.caption.position),
     },
+    captionStyle: x.captionStyle,
     sfx: {
       enabled: typeof s.enabled === 'boolean' ? s.enabled : D.sfx.enabled,
       size: oneOf(s.size, Object.keys(SFX_SIZES), D.sfx.size),
       rotate: typeof s.rotate === 'boolean' ? s.rotate : D.sfx.rotate,
       palette: oneOf(s.palette, Object.keys(SFX_PALETTES), D.sfx.palette),
+      ...x.sfx,
     },
     export: {
       pngScale: int(e.pngScale, [1, 3], D.export.pngScale),
       filename: name,
+      ...x.export,
     },
     gen: {
       quality: oneOf(g.quality, Object.keys(QUALITY_LONG), D.gen.quality),
       review: typeof g.review === 'boolean' ? g.review : D.gen.review,
       retries: int(g.retries, LIMITS.retries, D.gen.retries),
+      ...x.gen,
     },
+    story: x.story,
   };
 }
 
@@ -128,6 +134,7 @@ export function comicLook(comic, projectPage) {
       fontFamily: BUBBLE_FONTS[c.bubble.font], fontScale: FONT_SCALES[c.bubble.fontScale], fill: c.bubble.fill, ink: c.bubble.ink,
       radius: c.bubble.radius, captionFill: c.caption.fill, captionInk: c.caption.ink, captionPos: c.caption.position,
     },
+    ...lookExtra(c), // page numbers, texture, border style, shadows, lettering and SFX extras
   };
 }
 
