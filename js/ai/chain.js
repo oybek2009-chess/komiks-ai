@@ -2,16 +2,27 @@ import { ProviderError } from './errors.js';
 
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function createChain({ providers, order, settings, confirmPaid, onSwitch = () => {}, sleep = realSleep }) {
+// The user-pays and anonymous routes always come last, in this order.
+const TAIL = ['puter', 'pollinations'];
+
+// confirmConsent(p): asked once per chain for a provider whose needsConsent(settings) is true
+// (Puter); without it such a provider is skipped.
+export function createChain({ providers, order, settings, confirmPaid, confirmConsent = async () => false, onSwitch = () => {}, sleep = realSleep }) {
   const byId = new Map(providers.map((p) => [p.id, p]));
-  const ids = order.filter((id) => id !== 'pollinations' && byId.has(id));
-  if (byId.has('pollinations')) ids.push('pollinations');
+  const ids = order.filter((id) => !TAIL.includes(id) && byId.has(id));
+  for (const id of TAIL) if (byId.has(id)) ids.push(id);
   const exhausted = new Set();
   const confirmed = new Map();
   let lastError = null;
 
   async function usable(p) {
     if (exhausted.has(p.id) || !p.isConfigured(settings)) return false;
+    if (p.needsConsent?.(settings)) {
+      if (!confirmed.has(p.id)) {
+        confirmed.set(p.id, Promise.resolve().then(() => confirmConsent(p)).then((v) => !!v, () => false));
+      }
+      if (!(await confirmed.get(p.id))) { exhausted.add(p.id); return false; }
+    }
     if (p.paid) {
       if (!confirmed.has(p.id)) {
         confirmed.set(p.id, Promise.resolve().then(() => confirmPaid(p)).then((v) => !!v, () => false));

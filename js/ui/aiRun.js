@@ -2,6 +2,7 @@ import { createChain } from '../ai/chain.js';
 import { PROVIDERS } from '../ai/providers/index.js';
 import { confirmDialog, toast } from './dialogs.js';
 import { loadSettings } from '../store/settings.js';
+import { confirmPuter } from './puterConsent.js';
 
 export function confirmPaidFor(settings) {
   return (p) => (settings.askBeforePaid
@@ -15,6 +16,7 @@ export function makeChain(settings, { onSwitch } = {}) {
     order: settings.order,
     settings,
     confirmPaid: confirmPaidFor(settings),
+    confirmConsent: confirmPuter,
     ...(onSwitch ? { onSwitch } : {}),
   });
 }

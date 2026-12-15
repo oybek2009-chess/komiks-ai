@@ -26,7 +26,7 @@ function seedFromId(id) {
 export async function generateComic(project, opts = {}) {
   const {
     settings = {}, providers = PROVIDERS, saveImage, loadImage, saveProject,
-    confirmPaid = async () => true, onProgress = () => {}, signal, mode = 'all', panelIds, sleep,
+    confirmPaid = async () => true, confirmConsent, onProgress = () => {}, signal, mode = 'all', panelIds, sleep,
   } = opts;
   const list = Array.isArray(providers) ? providers : Object.values(providers);
   const order = settings.order ?? FALLBACK_ORDER;
@@ -43,7 +43,7 @@ export async function generateComic(project, opts = {}) {
     const first = order.map((id) => list.find((p) => p.id === id)).find((p) => p?.isConfigured(settings));
     if (first) { chainProviders = [first]; chainOrder = [first.id]; }
   }
-  const chain = createChain({ providers: chainProviders, order: chainOrder, settings, confirmPaid, ...(sleep ? { sleep } : {}) });
+  const chain = createChain({ providers: chainProviders, order: chainOrder, settings, confirmPaid, ...(confirmConsent ? { confirmConsent } : {}), ...(sleep ? { sleep } : {}) });
 
   const progress = (stage, done, total, provider = null, message = '') => onProgress({ stage, done, total, provider, message });
 

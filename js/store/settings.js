@@ -39,6 +39,8 @@ export function mergeSettings(raw) {
     language: typeof r.language === 'string' && r.language ? r.language : DEFAULTS.language,
     askBeforePaid: typeof r.askBeforePaid === 'boolean' ? r.askBeforePaid : DEFAULTS.askBeforePaid,
     comicCaps: typeof r.comicCaps === 'boolean' ? r.comicCaps : DEFAULTS.comicCaps,
+    // Puter ("user pays"): on by default, used only after the user agreed once
+    puter: { enabled: obj(r.puter).enabled !== false, consent: obj(r.puter).consent === true },
   };
 }
 

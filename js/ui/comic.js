@@ -7,6 +7,7 @@ import { PROVIDERS } from '../ai/providers/index.js';
 import { getImage, saveImage, saveProject, imageURL, sweepOrphanImagesSoon } from '../store/db.js';
 import { loadSettings } from '../store/settings.js';
 import { confirmPaidFor } from './aiRun.js';
+import { confirmPuter } from './puterConsent.js';
 import { confirmDialog, toast } from './dialogs.js';
 import { downloadPagePNG, downloadPDF, withBusy } from '../export/export.js';
 import { mountBubble, mountConnectors, mountSfx, openPanelEditor, closePanelEditors } from './bubbleEditor.js';
@@ -284,7 +285,7 @@ export async function render(container, ctx) {
         // tracked: an abort on navigation still saves once, and the next screen must load after it
         const { failed } = await trackWrite(generateComic(project, {
           settings, providers: PROVIDERS, saveImage, loadImage: getImage, saveProject,
-          confirmPaid: confirmPaidFor(settings), onProgress, signal: abort.signal, mode, panelIds,
+          confirmPaid: confirmPaidFor(settings), confirmConsent: confirmPuter, onProgress, signal: abort.signal, mode, panelIds,
         }));
         if (disposed) return;
         if (failed) toast(`${failed} ta rasm chizilmadi`, 'error');

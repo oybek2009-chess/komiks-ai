@@ -19,10 +19,13 @@ Komiksni bir tugma bilan yaratadigan veb-ilova. Ssenariy yozasiz (yoki AI yozib 
 
 Ilova xizmatlarni navbat bilan sinaydi; biri tugasa yoki limitga yetsa, keyingisiga o'tadi:
 
-1. **Komiks server** — Cloudflare Worker (`worker/`). Gemini kaliti serverda yashirin saqlanadi, brauzerga hech qachon tushmaydi.
+1. **Komiks server** — Cloudflare Worker (`worker/`). Gemini kaliti serverda yashirin saqlanadi, brauzerga hech qachon tushmaydi. Rasmlar: Gemini → Cloudflare Workers AI (bepul kunlik limit) → Pollinations.
 2. **Gemini** — o'z kalitingiz bilan (Sozlamalar).
 3. **OpenAI** — o'z kalitingiz bilan, pullik (har safar so'raladi).
-4. **Pollinations** — zaxira.
+4. **Puter** — "foydalanuvchi to'laydi": bepul limit tugaganda, roziligingiz bilan, o'z bepul Puter hisobingiz orqali chiziladi.
+5. **Pollinations** — zaxira.
+
+**Puter haqida (uchinchi tomon skripti).** `https://js.puter.com/v2/` skripti sahifaga faqat siz "Puter bilan davom etish" tugmasini bosganingizdan keyin (yoki Sozlamalarda Puter'ga ulanishda) qo'shiladi, har tashrifda emas. Skript sahifa ichida ishlaydi va nazariy jihatdan shu sahifaning localStorage'idagi ma'lumotlarni (jumladan Sozlamalardagi API kalitlarini) o'qiy oladi — shuning uchun u oldindan yuklanmaydi va Sozlamalarda o'chirib qo'yilishi mumkin. Puter'ga faqat rasm tavsifi (prompt) yuboriladi; bizning kalitlarimiz va server manzili hech qachon yuborilmaydi.
 
 Sozlamalarda kiritilgan kalitlar faqat sizning brauzeringizda (localStorage) saqlanadi va eksport fayllariga qo'shilmaydi.
 

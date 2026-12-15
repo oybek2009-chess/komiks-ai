@@ -2,6 +2,8 @@ import { loadSettings, saveSettings, normalizeOrder } from '../store/settings.js
 import { toast } from './dialogs.js';
 import { el, screenTitle, subline } from './common.js';
 import { icon, iconButton } from './icons.js';
+import { puterSignIn, puterSignOut, puterStatus } from '../ai/providers/puter.js';
+import { savePuterConsent } from './puterConsent.js';
 
 const LABELS = { server: 'Komiks server', gemini: 'Gemini', openai: 'OpenAI', pollinations: 'Pollinations' };
 
@@ -73,7 +75,38 @@ export function render(container) {
     }
   }
   drawOrder();
-  const orderCard = section('Provayderlar tartibi', orderBox);
+  const orderCard = section('Provayderlar tartibi', orderBox,
+    el('p', { className: 'muted', textContent: "Keyin: Puter (roziligingiz bilan), oxirida Pollinations." }));
+
+  // --- Puter ("user pays"): its script loads only after the user connects
+  const puterOn = el('input', { type: 'checkbox', checked: s.puter.enabled });
+  const puterState = el('span', { className: 'puter-state' });
+  const puterBtn = el('button', { type: 'button' });
+  async function drawPuter() {
+    const cur = loadSettings().puter;
+    const connected = cur.consent && await puterStatus();
+    puterState.textContent = connected ? 'ULANGAN' : 'ULANMAGAN';
+    puterState.classList.toggle('on', connected);
+    puterBtn.textContent = connected ? 'Chiqish' : 'Ulanish';
+    puterBtn.onclick = async () => {
+      puterBtn.disabled = true;
+      try {
+        if (connected) { await puterSignOut(); savePuterConsent(false); toast("Puter'dan chiqildi", 'ok'); }
+        else { await puterSignIn(); savePuterConsent(true); toast("Puter ulandi", 'ok'); }
+      } catch { toast("Puter'ga ulanib bo'lmadi", 'error'); }
+      puterBtn.disabled = false;
+      drawPuter();
+    };
+  }
+  puterOn.onchange = () => {
+    const cur = loadSettings();
+    saveSettings({ ...cur, puter: { ...cur.puter, enabled: puterOn.checked } });
+  };
+  drawPuter();
+  const puterCard = section('Puter',
+    el('div', { className: 'row puter-row' }, el('span', { textContent: 'Holat:' }), puterState, puterBtn),
+    el('label', { className: 'check' }, puterOn, el('span', { textContent: 'Bepul limit tugaganda Puter orqali davom etish' })),
+    el('p', { className: 'muted', textContent: "Rasmlar sizning bepul Puter hisobingizdan chiziladi. Puter skripti faqat ulanganingizdan keyin yuklanadi." }));
 
   // --- models
   const modelInputs = {};
@@ -108,11 +141,12 @@ export function render(container) {
       models: Object.fromEntries(Object.entries(modelInputs).map(([p, m]) => [p, Object.fromEntries(Object.entries(m).map(([k, i]) => [k, i.value]))])),
       language: lang.value,
       askBeforePaid: paid.checked,
+      puter: loadSettings().puter, // saved by its own controls
       comicCaps: caps.checked,
     };
     try { saveSettings(next); toast('Sozlamalar saqlandi', 'ok'); } catch { toast('Saqlab bo\'lmadi', 'error'); }
   };
-  form.append(keys, server, orderCard, models, general, el('div', { className: 'save-bar' }, save));
+  form.append(keys, server, orderCard, puterCard, models, general, el('div', { className: 'save-bar' }, save));
 
   const root = el('section', { className: 'screen screen-settings' }, screenTitle('Sozlamalar'),
     subline('> kalitlar faqat shu brauzerda // 4 provayder'), form);
