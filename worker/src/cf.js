@@ -152,7 +152,12 @@ export async function cfText(body, env, cors) {
     try { out = await env.AI.run(model, input); } catch (e2) { return aiError(e2, cors); }
   }
   const r = out?.response ?? out?.choices?.[0]?.message?.content;
-  const text = r && typeof r === 'object' ? JSON.stringify(r) : typeof r === 'string' ? r.trim() : '';
+  // reasoning models may put their thinking in the answer: keep only what follows it
+  const text = r && typeof r === 'object' ? JSON.stringify(r) : typeof r === 'string' ? stripThinking(r) : '';
   if (!text) return json({ error: 'upstream' }, 502, cors);
   return json({ text }, 200, cors);
+}
+
+export function stripThinking(t) {
+  return String(t).replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '').replace(/^[\s\S]*<\/think(?:ing)?>/i, '').trim();
 }

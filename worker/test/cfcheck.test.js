@@ -122,3 +122,10 @@ test('cf check: a numeric response (people count) becomes a string answer', asyn
   const { env } = aiEnv(async () => ({ response: 2 }));
   assert.deepEqual(await (await post(env, { image: B64, question: 'How many?' })).json(), { answer: '2' });
 });
+
+test('cf text: reasoning text in <think> tags is removed from the answer', async () => {
+  const { stripThinking } = await import('../src/cf.js');
+  assert.equal(stripThinking('<think>plan the story</think>\n{"a":1}'), '{"a":1}');
+  assert.equal(stripThinking('half a thought</think> Salom'), 'Salom');
+  assert.equal(stripThinking('Oddiy javob'), 'Oddiy javob');
+});
