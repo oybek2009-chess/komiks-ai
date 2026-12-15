@@ -125,3 +125,15 @@ test('fadeBands: four inward gradients from the page colour', () => {
   assert.deepEqual(left.g, [100, 0, 100 + left.w, 0].map((v, i) => (i % 2 ? 200 : v)));
   assert.equal(fadeBands({ x: 0, y: 0, w: 10, h: 10 }, '#000000')[0].from, 'rgba(0,0,0,1)');
 });
+
+test('dragIntent: mouse drags after 6px; touch scrolls on a quick move and drags after a 300ms hold', async () => {
+  const { dragIntent, DRAG_SLOP, LONG_PRESS_MS } = await import('../js/core/comicmath.js');
+  assert.equal(DRAG_SLOP, 6);
+  assert.equal(LONG_PRESS_MS, 300);
+  assert.equal(dragIntent({ dx: 3, dy: 3, ms: 50, touch: false }), 'wait');
+  assert.equal(dragIntent({ dx: 6, dy: 0, ms: 50, touch: false }), 'drag');
+  assert.equal(dragIntent({ dx: 0, dy: 8, ms: 50, touch: true }), 'scroll');
+  assert.equal(dragIntent({ dx: 2, dy: 0, ms: 120, touch: true }), 'wait');
+  assert.equal(dragIntent({ dx: 0, dy: 0, ms: 300, touch: true }), 'drag');
+  assert.equal(dragIntent({ dx: 20, dy: 0, ms: 400, touch: true }), 'drag');
+});

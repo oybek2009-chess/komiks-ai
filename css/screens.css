@@ -111,6 +111,10 @@
   background: var(--accent); border: 1px solid #000; cursor: nwse-resize; opacity: 0; transition: opacity var(--ease);
 }
 .bubble:hover .bubble-handle { opacity: 1; }
+/* touch: no hover, so the resize handle is always shown and big enough for a finger */
+@media (hover: none) {
+  .bubble-handle { opacity: 1; width: 24px; height: 24px; right: -10px; bottom: -10px; }
+}
 
 .actionbar {
   position: sticky; bottom: 16px; z-index: var(--z-bar);
@@ -246,9 +250,23 @@ textarea.is-generating::placeholder { color: var(--accent); opacity: 1; animatio
 .panel.poly { border: 0; background: none; overflow: visible; }
 .panel.has-sfx { overflow: visible; }
 .pclip { position: absolute; inset: 0; background: #e4e1d6; overflow: hidden; }
+/* A polygon's bounding box overlaps its neighbours: only the clipped art and the overlays take
+   pointer events, and the panel being used rises above the others. */
+.panel.poly { pointer-events: none; }
+.panel.poly .pclip, .panel.poly .bubble, .panel.poly .sfx, .panel.poly .pbar, .panel.poly .badge { pointer-events: auto; }
+.panel.poly:hover, .panel.poly:focus-within { z-index: 10 !important; }
+.pcorner { position: absolute; z-index: 3; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; pointer-events: none; }
+.pcorner .pbar, .pcorner .badge { position: static; }
+/* Legacy rect panels: bubbles are clipped to the frame like the export; SFX may stick out. */
+.ptalk { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.ptalk .bubble { pointer-events: auto; }
 .pfade, .pborder, .connectors { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .pborder, .connectors { overflow: visible; }
 .connectors { z-index: 1; }
 .sfx { position: absolute; z-index: 3; cursor: move; touch-action: none; user-select: none; }
 .sfx:hover .bubble-handle { opacity: 1; }
 .sfx-line .row input { flex: 1; font-family: Impact, "Arial Black", sans-serif; letter-spacing: .04em; text-transform: uppercase; }
+/* Overlays let a swipe scroll the page; a drag starts after a long press (bubbleEditor.js). */
+.bubble, .sfx { touch-action: pan-x pan-y; -webkit-touch-callout: none; }
+.bubble-handle { touch-action: none; }
+.bubble.dragging, .sfx.dragging { outline: 2px dashed var(--accent); outline-offset: 2px; }

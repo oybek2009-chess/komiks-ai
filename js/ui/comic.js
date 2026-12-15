@@ -1,4 +1,4 @@
-import { PAGE, pageSlots, pageBackground, isDynamic, dynamicVariants, assignTemplate, DYNAMIC_COUNTS } from '../core/layout.js';
+import { PAGE, pageSlots, pageBackground, isDynamic, dynamicVariants, assignTemplate, DYNAMIC_COUNTS, interiorAnchor } from '../core/layout.js';
 import { confirmPlan, runActions, templateOptions, runSteps, stageLabel, fadeBands, normalizeSfxList, INK } from '../core/comicmath.js';
 import { BORDER, INSET_OUTLINE, INSET_RING } from '../export/render.js';
 import { generateComic } from '../core/generate.js';
@@ -8,7 +8,7 @@ import { loadSettings } from '../store/settings.js';
 import { confirmPaidFor } from './aiRun.js';
 import { confirmDialog, toast } from './dialogs.js';
 import { downloadPagePNG, downloadPDF, withBusy } from '../export/export.js';
-import { mountBubble, mountConnectors, mountSfx, openPanelEditor } from './bubbleEditor.js';
+import { mountBubble, mountConnectors, mountSfx, openPanelEditor, closePanelEditors } from './bubbleEditor.js';
 import { el, chipGroup, projectScreen, takeAutoStart, projectChanged, subline, trackWrite } from './common.js';
 import { reviewState } from '../core/uihelpers.js';
 import { icon, iconButton, busyTarget } from './icons.js';
@@ -144,19 +144,30 @@ export async function render(container, ctx) {
       }
       if (slot.frameless) host.append(fadeEl(rect, pageBackground(page)));
       if (poly && !slot.frameless) p.append(borderSvg(slot));
-      if (panel.provider) p.append(el('span', { className: 'badge', textContent: panel.provider }));
+      const badge = panel.provider ? el('span', { className: 'badge', textContent: panel.provider }) : null;
+      if (badge && !poly) p.append(badge);
       // while reviewing, the dialogue is listed as text in the frame instead of drawn as bubbles
       if (!reviewing) {
-        const redraw = mountConnectors(p, panel, rect);
-        for (const d of panel.dialogue ?? []) mountBubble(p, d, rect, { isLocked: locked, onChange: () => save(), onMove: redraw, upper: caps });
+        // legacy rect panels clip their bubbles like the export does; SFX may still stick out
+        const talk = poly ? p : el('div', { className: 'ptalk' });
+        if (!poly) p.append(talk);
+        const redraw = mountConnectors(talk, panel, rect);
+        for (const d of panel.dialogue ?? []) mountBubble(talk, d, rect, { isLocked: locked, onChange: () => save(), onMove: redraw, upper: caps });
         if (sfx.length) {
           panel.sfx = sfx;
           for (const s of sfx) mountSfx(p, s, rect, { isLocked: locked, onChange: () => save() });
         }
       }
-      p.append(el('div', { className: 'pbar' },
+      const pbar = el('div', { className: 'pbar' },
         iconButton('redraw', 'Qayta chizish', { className: 'light', disabled: locked(), onclick: () => run('images', [panel.id]) }),
-        iconButton('edit', 'Tahrir', { className: 'light', disabled: locked(), onclick: () => openPanelEditor(project, panel, () => { draw(); save(); }) })));
+        iconButton('edit', 'Tahrir', { className: 'light', disabled: locked(), onclick: () => openPanelEditor(project, panel, () => { draw(); save(); }) }));
+      if (poly) {
+        // the bounding box overlaps neighbours: anchor the tools at a point inside the polygon
+        const [ax, ay] = interiorAnchor(slot.pts);
+        const corner = el('div', { className: 'pcorner' }, pbar, ...(badge ? [badge] : []));
+        Object.assign(corner.style, { right: pct(rect.x + rect.w - ax, rect.w), top: pct(ay - rect.y, rect.h) });
+        p.append(corner);
+      } else p.append(pbar);
       return p;
     }
 
@@ -291,5 +302,5 @@ export async function render(container, ctx) {
     if (takeAutoStart(project.id)) run('all'); // one-shot from the Script screen's "next step"
   }, 'comic');
   if (!cleanup) return undefined;
-  return () => { disposed = true; abort?.abort(); teardown(); cleanup(); };
+  return () => { disposed = true; abort?.abort(); closePanelEditors(); teardown(); cleanup(); };
 }

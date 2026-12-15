@@ -1,6 +1,7 @@
 import {
   bubbleLayout, moveBox, resizeBox, toFraction, defaultBubbleBox, INK, STROKE,
   connectorLayout, linkedPairs, sfxLayout, moveSfx, resizeSfx, placeSfx, clampSfx, SFX_MAX,
+  dragIntent, LONG_PRESS_MS,
 } from '../core/comicmath.js';
 import { measureText } from '../export/render.js';
 import { el } from './common.js';
@@ -38,6 +39,52 @@ export function bubbleSvg(layout) {
   return svg;
 }
 
+// Pointer drag of an overlay inside panelEl. The box itself waits for dragIntent (6px with a
+// mouse; a 300ms hold on touch, so a swipe still scrolls the page); a resize handle starts at once.
+// apply(start, fx, fy) gets the drag delta as panel fractions; onDone() runs after a real drag.
+function trackDrag(e, panelEl, isLocked, snapshot, immediate, apply, onDone) {
+  if (isLocked() || e.button > 0) return;
+  e.stopPropagation();
+  const touch = e.pointerType === 'touch';
+  if (!touch || immediate) e.preventDefault();
+  const target = e.currentTarget;
+  const sx = e.clientX, sy = e.clientY, t0 = performance.now();
+  let active = false, start = null, pw = 1, ph = 1, finished = false;
+  try { target.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+  const begin = () => {
+    active = true;
+    pw = panelEl.clientWidth; ph = panelEl.clientHeight;
+    start = snapshot();
+    target.classList.add('dragging');
+  };
+  const timer = immediate ? 0 : setTimeout(() => { if (!finished) begin(); }, LONG_PRESS_MS);
+  if (immediate) begin();
+  const noScroll = (ev) => { if (active && ev.cancelable) ev.preventDefault(); };
+  const move = (ev) => {
+    if (!active) {
+      const intent = dragIntent({ dx: ev.clientX - sx, dy: ev.clientY - sy, ms: performance.now() - t0, touch });
+      if (intent === 'scroll') { finish(); return; }
+      if (intent === 'wait') return;
+      begin();
+    }
+    apply(start, toFraction(ev.clientX - sx, pw), toFraction(ev.clientY - sy, ph));
+  };
+  const EVENTS = ['pointerup', 'pointercancel', 'lostpointercapture'];
+  function finish() {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    target.removeEventListener('pointermove', move);
+    target.removeEventListener('touchmove', noScroll);
+    for (const k of EVENTS) target.removeEventListener(k, finish);
+    target.classList.remove('dragging');
+    if (active) onDone();
+  }
+  target.addEventListener('pointermove', move);
+  target.addEventListener('touchmove', noScroll, { passive: false });
+  for (const k of EVENTS) target.addEventListener(k, finish);
+}
+
 // Draggable, resizable bubble over a panel. Box values are fractions of the panel (0..1).
 // panelEl: the positioned panel element; rect: page-pixel size of the panel.
 export function mountBubble(panelEl, d, rect, { isLocked, onChange, onMove = () => {}, upper = false }) {
@@ -51,35 +98,10 @@ export function mountBubble(panelEl, d, rect, { isLocked, onChange, onMove = () 
     box.prepend(bubbleSvg(bubbleLayout(d, rect.w, rect.h, measureText, { upper })));
   }
 
-  function track(e, apply) {
-    if (isLocked()) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const pw = panelEl.clientWidth, ph = panelEl.clientHeight;
-    const start = { x: d.x, y: d.y, w: d.w, h: d.h };
-    const sx = e.clientX, sy = e.clientY;
-    const target = e.currentTarget;
-    target.setPointerCapture(e.pointerId);
-    const move = (ev) => {
-      Object.assign(d, apply(start, toFraction(ev.clientX - sx, pw), toFraction(ev.clientY - sy, ph)));
-      draw();
-      onMove();
-    };
-    const up = () => {
-      target.removeEventListener('pointermove', move);
-      target.removeEventListener('pointerup', up);
-      target.removeEventListener('pointercancel', up);
-      target.removeEventListener('lostpointercapture', up);
-      onChange();
-    };
-    target.addEventListener('pointermove', move);
-    target.addEventListener('pointerup', up);
-    target.addEventListener('pointercancel', up);
-    target.addEventListener('lostpointercapture', up);
-  }
-
-  box.addEventListener('pointerdown', (e) => track(e, moveBox));
-  handle.addEventListener('pointerdown', (e) => track(e, resizeBox));
+  const track = (e, apply, immediate) => trackDrag(e, panelEl, isLocked, () => ({ ...d }), immediate,
+    (start, fx, fy) => { Object.assign(d, apply(start, fx, fy)); draw(); onMove(); }, onChange);
+  box.addEventListener('pointerdown', (e) => track(e, moveBox, false));
+  handle.addEventListener('pointerdown', (e) => track(e, resizeBox, true));
   draw();
   panelEl.append(box);
   return box;
@@ -127,29 +149,18 @@ export function mountSfx(panelEl, s, rect, { isLocked, onChange }) {
     box.firstChild?.tagName === 'svg' && box.firstChild.remove();
     box.prepend(sfxSvg(sfxLayout(s, rect.w, rect.h, measureText)));
   }
-  function track(e, apply) {
-    if (isLocked()) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const pw = panelEl.clientWidth, ph = panelEl.clientHeight;
-    const start = { ...s };
-    const sx = e.clientX, sy = e.clientY;
-    const target = e.currentTarget;
-    target.setPointerCapture(e.pointerId);
-    const move = (ev) => { Object.assign(s, apply(start, toFraction(ev.clientX - sx, pw), toFraction(ev.clientY - sy, ph))); draw(); };
-    const up = () => {
-      for (const k of ['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) target.removeEventListener(k, k === 'pointermove' ? move : up);
-      onChange();
-    };
-    target.addEventListener('pointermove', move);
-    for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) target.addEventListener(k, up);
-  }
-  box.addEventListener('pointerdown', (e) => track(e, moveSfx));
-  handle.addEventListener('pointerdown', (e) => track(e, resizeSfx));
+  const track = (e, apply, immediate) => trackDrag(e, panelEl, isLocked, () => ({ ...s }), immediate,
+    (start, fx, fy) => { Object.assign(s, apply(start, fx, fy)); draw(); }, onChange);
+  box.addEventListener('pointerdown', (e) => track(e, moveSfx, false));
+  handle.addEventListener('pointerdown', (e) => track(e, resizeSfx, true));
   draw();
   panelEl.append(box);
   return box;
 }
+
+// Open panel editors; closed when the comic screen is disposed or the route changes.
+const openEditors = new Set();
+export function closePanelEditors() { for (const close of [...openEditors]) close(); }
 
 const KINDS = [['speech', 'Gap'], ['thought', "O'y"], ['shout', 'Baqiriq'], ['narration', 'Muallif'], ['caption', 'Izoh']];
 
@@ -206,7 +217,12 @@ export function openPanelEditor(project, panel, onSave) {
       drawLines();
     },
   });
-  const close = () => { document.removeEventListener('keydown', onKey); overlay.remove(); };
+  const close = () => {
+    document.removeEventListener('keydown', onKey);
+    window.removeEventListener('hashchange', close);
+    openEditors.delete(close);
+    overlay.remove();
+  };
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   const save = el('button', {
     className: 'primary', textContent: 'Saqlash',
@@ -234,6 +250,8 @@ export function openPanelEditor(project, panel, onSave) {
   overlay.append(dialog);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
   document.addEventListener('keydown', onKey);
+  window.addEventListener('hashchange', close);
+  openEditors.add(close);
   document.body.append(overlay);
   desc.focus();
 }

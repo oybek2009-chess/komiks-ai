@@ -341,3 +341,13 @@ export function stageLabel(progress, steps) {
   const i = steps.indexOf(progress.stage);
   return i < 0 ? label(progress) : `${i + 1}/${steps.length} ${label(progress)}`;
 }
+
+// Overlay drag gesture: a mouse/pen drag starts after DRAG_SLOP px; on touch a quick move
+// scrolls the page and only a LONG_PRESS_MS hold starts the drag.
+export const DRAG_SLOP = 6;
+export const LONG_PRESS_MS = 300;
+export function dragIntent({ dx, dy, ms, touch }) {
+  if (ms >= LONG_PRESS_MS) return 'drag';
+  if (Math.hypot(dx, dy) < DRAG_SLOP) return 'wait';
+  return touch ? 'scroll' : 'drag';
+}

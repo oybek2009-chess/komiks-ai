@@ -323,3 +323,50 @@ export function assignTemplate(panels, variants, seed = 0, prev = null) {
   }
   return best.id;
 }
+
+// Even-odd ray cast; pts is [[x, y], ...] in either winding.
+export function pointInPolygon([x, y], pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function edgeDistance([x, y], pts) {
+  let best = Infinity;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [ax, ay] = pts[j], [bx, by] = pts[i];
+    const dx = bx - ax, dy = by - ay;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0;
+    best = Math.min(best, Math.hypot(x - (ax + t * dx), y - (ay + t * dy)));
+  }
+  return best;
+}
+
+// A point inside the polygon, at least `inset` from every edge when it fits, as close as
+// possible to the bounding box's top-right corner (where a panel's toolbar is anchored).
+export function interiorAnchor(pts, { inset = 40, steps = 48 } = {}) {
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const grid = [];
+  for (let i = 0; i <= steps; i++) {
+    for (let j = 0; j <= steps; j++) {
+      const p = [x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * j) / steps];
+      if (pointInPolygon(p, pts)) grid.push([p, edgeDistance(p, pts)]);
+    }
+  }
+  for (let need = inset; ; need /= 2) {
+    let best = null, bestD = Infinity;
+    for (const [p, d] of grid) {
+      if (d < need) continue;
+      const dist = Math.hypot(x1 - p[0], p[1] - y0);
+      if (dist < bestD) { bestD = dist; best = p; }
+    }
+    if (best) return best;
+    if (need < 0.5) break;
+  }
+  return [xs.reduce((a, b) => a + b, 0) / xs.length, ys.reduce((a, b) => a + b, 0) / ys.length];
+}

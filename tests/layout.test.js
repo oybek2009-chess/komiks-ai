@@ -70,3 +70,36 @@ test('fitText: long word is broken by characters', () => {
   assert.ok(r.lines.every((l) => measure(l, r.fontPx) <= 100));
   assert.equal(r.lines.join(''), 'A'.repeat(60));
 });
+
+test('pointInPolygon: inside, outside, either winding', async () => {
+  const { pointInPolygon } = await import('../js/core/layout.js');
+  const sq = [[0, 0], [100, 0], [100, 100], [0, 100]];
+  assert.equal(pointInPolygon([50, 50], sq), true);
+  assert.equal(pointInPolygon([150, 50], sq), false);
+  assert.equal(pointInPolygon([50, 50], [...sq].reverse()), true);
+});
+
+test('interiorAnchor: near the top-right, inset from every edge, inside the polygon', async () => {
+  const { interiorAnchor, pointInPolygon } = await import('../js/core/layout.js');
+  const sq = [[0, 0], [400, 0], [400, 300], [0, 300]];
+  const [x, y] = interiorAnchor(sq, { inset: 20 });
+  assert.ok(Math.abs(x - 380) <= 10 && Math.abs(y - 20) <= 10, `${x},${y}`);
+  // slanted right edge: the bbox top-right corner (400,0) lies outside
+  const slant = [[0, 0], [300, 0], [400, 300], [0, 300]];
+  const p = interiorAnchor(slant, { inset: 20 });
+  assert.equal(pointInPolygon(p, slant), true);
+  assert.ok(p[0] < 300 && p[1] < 80, String(p));
+  // every dynamic slot gets an anchor inside its own polygon
+  const { dynamicVariants, pageSlots } = await import('../js/core/layout.js');
+  for (const n of [2, 3, 4, 5, 6]) {
+    for (const v of dynamicVariants(n)) {
+      for (const s of pageSlots(v.id)) assert.equal(pointInPolygon(interiorAnchor(s.pts), s.pts), true, v.id);
+    }
+  }
+});
+
+test('interiorAnchor: a sliver too thin for the inset still yields an inside point', async () => {
+  const { interiorAnchor, pointInPolygon } = await import('../js/core/layout.js');
+  const thin = [[0, 0], [400, 0], [400, 10], [0, 10]];
+  assert.equal(pointInPolygon(interiorAnchor(thin, { inset: 40 }), thin), true);
+});
