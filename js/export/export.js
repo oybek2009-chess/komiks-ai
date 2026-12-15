@@ -7,7 +7,9 @@ import { loadSettings } from '../store/settings.js';
 import { bytesToDataUrl } from './imagedata.js';
 import { pngName, pdfName, jsonName } from './names.js';
 
-const JSPDF_URL = 'https://cdn.jsdelivr.net/npm/jspdf@2/dist/jspdf.umd.min.js';
+// Exact version with Subresource Integrity: a changed CDN file is refused by the browser.
+const JSPDF_URL = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
+const JSPDF_SRI = 'sha384-en/ztfPSRkGfME4KIm05joYXynqzUgbsG5nMrj/xEFAHXkeZfO3yMK8QQ+mP7p1/';
 export const PDF_LOAD_ERROR = "PDF kutubxonasini yuklab bo'lmadi";
 
 // Pages that appear on the Komiks screen (same filter as comic.js).
@@ -42,6 +44,8 @@ export function loadJsPdf() {
       const s = document.createElement('script');
       const timer = setTimeout(() => { s.remove(); reject(new Error(PDF_LOAD_ERROR)); }, 20000);
       const fail = () => { clearTimeout(timer); s.remove(); reject(new Error(PDF_LOAD_ERROR)); };
+      s.integrity = JSPDF_SRI;
+      s.crossOrigin = 'anonymous';
       s.src = JSPDF_URL;
       s.onload = () => { clearTimeout(timer); if (window.jspdf?.jsPDF) resolve(window.jspdf.jsPDF); else fail(); };
       s.onerror = fail;
