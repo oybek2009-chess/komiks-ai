@@ -3,7 +3,7 @@ import { uid } from '../core/project.js';
 const PARSE_ERROR = "AI javobini tushunib bo'lmadi";
 // FLUX has no negative prompt and tends to draw whatever words a prompt names, so image prompts
 // describe a wordless picture up front and keep only a short no-writing clause at the end.
-const WORDLESS = 'Wordless illustration with blank signs and blank screens and clean background surfaces.';
+const WORDLESS = 'Wordless illustration, pure visual storytelling.';
 const NO_WRITING = 'Pure artwork, no writing.';
 const KINDS = new Set(['speech', 'thought', 'shout', 'narration']);
 const LANG_NAMES = { uz: 'Uzbek (Latin script)', en: 'English', ru: 'Russian' };

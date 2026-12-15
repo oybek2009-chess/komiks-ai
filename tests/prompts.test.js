@@ -58,8 +58,7 @@ test('split prompt has count; script prompt; sheet prompt', () => {
 function assertWordless(pr) {
   const head = pr.slice(0, 160);
   assert.match(head, /wordless illustration/i);
-  assert.match(head, /blank signs and blank screens/);
-  assert.match(head, /clean background surfaces/);
+  assert.match(head, /^Wordless illustration/);
   assert.match(pr, /no writing\.$/);
   assert.doesNotMatch(pr, /speech bubbles|captions/i);
 }
