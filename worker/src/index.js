@@ -1,6 +1,7 @@
 // Komiks AI proxy: keeps the Gemini key server-side and restores the free
 // Pollinations path (which blocks browser origins but not servers).
-import { cfImage, cfCheck } from './cf.js';
+import { cfImage, cfCheck, cfText } from './cf.js';
+import { togetherImage } from './together.js';
 
 const MAX_BODY = 2 * 1024 * 1024;
 const LIMIT = 60;
@@ -295,6 +296,8 @@ async function pollImage(body, env, cors) {
 const ROUTES = {
   '/cf/check': cfCheck,
   '/cf/image': cfImage,
+  '/cf/text': cfText,
+  '/together/image': togetherImage,
   '/gemini/generate': gemini,
   '/pollinations/text': pollText,
   '/pollinations/image': pollImage,

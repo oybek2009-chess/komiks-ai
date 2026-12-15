@@ -83,3 +83,41 @@ export async function cfCheck(body, env, cors) {
   if (!answer) return json({ error: 'upstream' }, 502, cors);
   return json({ answer }, 200, cors);
 }
+
+// Free LLM for the app's text (script, panels, ideas) when Gemini is out: Llama 3.3 70B fp8-fast
+// is in the current catalog and on Workers AI's JSON-mode list. {messages, json?, temperature?} -> {text}
+export const CF_TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const TEXT_ROLES = new Set(['system', 'user', 'assistant']);
+const TEXT_MAX_MESSAGES = 20;
+const TEXT_MAX_CHARS = 20000;
+const TEXT_MAX_TOKENS = 4096;
+const JSON_UNMET = /JSON Mode couldn.?t be met/i;
+export async function cfText(body, env, cors) {
+  const raw = body.messages;
+  if (!Array.isArray(raw) || !raw.length || raw.length > TEXT_MAX_MESSAGES) return json({ error: 'messages' }, 400, cors);
+  const messages = [];
+  let chars = 0;
+  for (const m of raw) {
+    if (!m || typeof m !== 'object' || !TEXT_ROLES.has(m.role) || typeof m.content !== 'string') return json({ error: 'messages' }, 400, cors);
+    chars += m.content.length;
+    messages.push({ role: m.role, content: m.content });
+  }
+  if (chars > TEXT_MAX_CHARS) return json({ error: 'messages' }, 400, cors);
+  if (!hasAi(env)) return json({ error: 'unavailable' }, 501, cors);
+  const input = { messages, max_tokens: TEXT_MAX_TOKENS };
+  if (Number.isFinite(body.temperature)) input.temperature = Math.min(2, Math.max(0, body.temperature));
+  if (body.json === true) input.response_format = { type: 'json_object' };
+  let out;
+  try {
+    out = await env.AI.run(CF_TEXT_MODEL, input);
+  } catch (e) {
+    // JSON mode is best effort on Workers AI: once more without it (the prompt still asks for JSON)
+    if (!input.response_format || !JSON_UNMET.test(String(e?.message ?? e))) return aiError(e, cors);
+    delete input.response_format;
+    try { out = await env.AI.run(CF_TEXT_MODEL, input); } catch (e2) { return aiError(e2, cors); }
+  }
+  const r = out?.response;
+  const text = r && typeof r === 'object' ? JSON.stringify(r) : typeof r === 'string' ? r.trim() : '';
+  if (!text) return json({ error: 'upstream' }, 502, cors);
+  return json({ text }, 200, cors);
+}
