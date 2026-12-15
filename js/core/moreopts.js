@@ -29,7 +29,7 @@ export const HORDE_MODEL_CHOICES = ['AlbedoBase XL (SDXL)', 'SDXL 1.0', 'Juggern
 
 export const BLEED_MM = [0, 3, 5];
 export const READER = {
-  transition: ['slide', 'fade', 'none'],
+  transition: ['none', 'slide', 'fade'],
   background: ['black', 'page', 'blur'],
   autoplay: [3, 20],
 };
@@ -41,7 +41,7 @@ export const MORE_DEFAULTS = Object.freeze({
     hordeModel: HORDE_MODEL_CHOICES[0],
   }),
   export: Object.freeze({ bleed: 0, spread: false }),
-  reader: Object.freeze({ transition: 'slide', background: 'black', autoplay: false, autoplaySecs: 6, pageNumbers: false }),
+  reader: Object.freeze({ transition: 'none', background: 'black', autoplay: false, autoplaySecs: 6, pageNumbers: false }),
 });
 
 const D = MORE_DEFAULTS;
@@ -93,3 +93,17 @@ export const cfDailyImages = (model, steps) => Math.floor(CF_DAILY_NEURONS / cfI
 
 // AI Horde models with the preferred one first.
 export const hordeModels = (pref) => [pref, ...HORDE_MODEL_CHOICES.filter((m) => m !== pref)].filter((m) => HORDE_MODEL_CHOICES.includes(m));
+
+// The reader's options (settings.comic.reader) as the reader screen uses them.
+export function readerView(reader, { reduceMotion = false } = {}) {
+  const r = normalizeMore({ reader }).reader;
+  return {
+    transition: reduceMotion ? 'none' : r.transition,
+    background: r.background,
+    autoplayMs: r.autoplay ? r.autoplaySecs * 1000 : 0,
+    pageNumbers: r.pageNumbers,
+  };
+}
+
+// Auto-play: the next page's index, or null on the last page (auto-play stops there).
+export const autoplayNext = (state) => (state.index < state.count - 1 ? state.index + 1 : null);

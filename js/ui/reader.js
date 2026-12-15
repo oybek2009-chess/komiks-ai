@@ -12,6 +12,7 @@ import { getImage } from '../store/db.js';
 import { el, chipGroup } from './common.js';
 import { icon, iconButton } from './icons.js';
 import { createReadAloud } from './readAloud.js';
+import { readerExtras } from './readerExtras.js';
 
 let current = null; // one reader at a time
 
@@ -19,7 +20,7 @@ export function openReader(project, start = 0) {
   current?.close();
   const pages = exportPages(project);
   if (!pages.length) return;
-  const { look, caps } = useComicLook(project);
+  const { look, caps, comic } = useComicLook(project);
   let state = readerState(pages.length, start);
   let mode = 'page';
   const opener = document.activeElement;
@@ -71,7 +72,7 @@ export function openReader(project, start = 0) {
     }
     keepOnly(w.first - 1, w.last + 1);
     const mid = h ? Math.min(pages.length - 1, Math.floor((scroller.scrollTop + scroller.clientHeight / 2) / h)) : 0;
-    if (mid !== state.index) { state = navReader(state, mid); counter.textContent = pageCounter(state); speech?.pageChanged(); }
+    if (mid !== state.index) { state = navReader(state, mid); counter.textContent = pageCounter(state); speech?.pageChanged(); extras.shown(state.index, false); }
   }
   scroller.addEventListener('scroll', onScroll, { passive: true });
 
@@ -122,6 +123,8 @@ export function openReader(project, start = 0) {
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', 'true');
   overlay.setAttribute('aria-label', `O'qish: ${project.name || 'Komiks'}`);
+  // transition, background, auto-play and page number (Sozlamalar → O'qish)
+  const extras = readerExtras({ reader: comic.reader, bg: look.bg, overlay, stage, sheet: pageSheet, bar, canvasFor, getState: () => state, turn: (i) => show(i) });
 
   // userTurn: the reader turned the page itself (not read aloud), so reading restarts there
   function show(i, userTurn = true) {
@@ -137,6 +140,7 @@ export function openReader(project, start = 0) {
       prev.disabled = state.index === 0;
       next.disabled = state.index === state.count - 1;
     } else slots[state.index].scrollIntoView({ block: 'start' });
+    extras.shown(state.index, mode === 'page');
     if (userTurn) speech?.pageChanged();
   }
   const go = (action) => show(navReader(state, action).index);
@@ -207,6 +211,7 @@ export function openReader(project, start = 0) {
 
   function close() {
     speech?.dispose();
+    extras.dispose();
     document.removeEventListener('keydown', onKey);
     for (const n of inert) n.inert = false;
     document.body.classList.remove('reading');
@@ -217,6 +222,7 @@ export function openReader(project, start = 0) {
   }
   current = { close };
   show(state.index, false);
+  extras.start();
   closeBtn.focus();
   return current;
 }

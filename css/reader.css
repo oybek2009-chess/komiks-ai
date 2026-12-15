@@ -67,3 +67,23 @@ body.reading { overflow: hidden; }
   .reader-rate { padding: 4px; }
   .reader-side { min-height: 48px; }
 }
+
+/* Sozlamalar → O'qish: background, transitions, page number, auto-play (js/ui/readerExtras.js) */
+.reader.reader-bg-page .reader-stage { background: var(--reader-bg, #0b0b0b); }
+.reader-backdrop {
+  position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px);
+  filter: blur(28px) brightness(.6); pointer-events: none; z-index: 0;
+}
+.reader-stage > .reader-zoom { position: relative; z-index: 1; }
+.reader-pageno {
+  position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 2;
+  padding: 3px 10px; border-radius: 999px; background: rgba(0,0,0,.6); color: #e8e8e8;
+  font: 700 .8rem/1.2 var(--mono); font-variant-numeric: tabular-nums; pointer-events: none;
+}
+.reader-sheet.turn-next { animation: reader-in-next 220ms ease-out; }
+.reader-sheet.turn-prev { animation: reader-in-prev 220ms ease-out; }
+.reader-sheet.turn-fade { animation: reader-fade 260ms ease-out; }
+@keyframes reader-in-next { from { transform: translateX(14%); opacity: .2; } to { transform: none; opacity: 1; } }
+@keyframes reader-in-prev { from { transform: translateX(-14%); opacity: .2; } to { transform: none; opacity: 1; } }
+@keyframes reader-fade { from { opacity: 0; } to { opacity: 1; } }
+.reader-auto[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }

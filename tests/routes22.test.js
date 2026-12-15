@@ -24,7 +24,7 @@ test('more options: defaults, clamp and invalid values', () => {
   });
   assert.deepEqual(m, {
     gen: { ...MORE_DEFAULTS.gen }, export: { bleed: 0, spread: false },
-    reader: { transition: 'slide', background: 'black', autoplay: false, autoplaySecs: 20, pageNumbers: false },
+    reader: { transition: 'none', background: 'black', autoplay: false, autoplaySecs: 20, pageNumbers: false },
   });
   assert.equal(normalizeMore({ reader: { autoplaySecs: 1 } }).reader.autoplaySecs, 3);
   assert.equal(normalizeMore({ export: { bleed: '5' } }).export.bleed, 5);
