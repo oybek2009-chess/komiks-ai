@@ -24,6 +24,8 @@ export function createChain({ providers, order, settings, confirmPaid, confirmCo
     if (exhausted.has(p.id) || !p.isConfigured(settings)) return false;
     if (p.needsConsent?.(settings)) {
       if (!confirmed.has(p.id)) {
+        // a refused prompt (e.g. a false NSFW flag) is not a used-up free limit: don't offer Puter for it
+        if (['blocked', 'badrequest', 'toolarge'].includes(lastError?.kind)) return false;
         confirmed.set(p.id, Promise.resolve().then(() => confirmConsent(p)).then((v) => !!v, () => false));
       }
       if (!(await confirmed.get(p.id))) { exhausted.add(p.id); return false; }

@@ -109,3 +109,11 @@ test('chain: Puter is skipped without consent, asked once, and used after a yes'
   const yes = createChain({ providers: [p], order: [], settings: {}, sleep: async () => {}, confirmConsent: async () => true });
   await assert.rejects(yes.run('image', async (x) => x.run()), (e) => e.provider === 'puter');
 });
+
+test('chain: a refused prompt (blocked) never opens the Puter consent dialog', async () => {
+  let asked = 0;
+  const blockedServer = fake('server', { run: async () => { throw new ProviderError('nsfw', { provider: 'server', kind: 'blocked' }); } });
+  const chain = createChain({ providers: [blockedServer, failing('puter', { needsConsent: () => true })], order: ['server'], settings: {}, sleep: async () => {}, confirmConsent: async () => { asked++; return true; } });
+  await assert.rejects(chain.run('image', async (x) => x.run()), (e) => e.kind === 'blocked');
+  assert.equal(asked, 0);
+});
