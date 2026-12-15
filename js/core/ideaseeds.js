@@ -2,7 +2,7 @@
 // model starts from a different premise every time.
 export const IDEAS_KEY = 'komiks-ai:ideas';
 export const AVOID_MAX = 20;
-const IDEA_MAX = 500;
+const IDEA_MAX = 1200;
 
 export const POOLS = {
   genre: [

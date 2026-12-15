@@ -45,7 +45,7 @@ test('buildIdeaPrompt contains ingredients, avoid list, seed text and the rules'
   assert.ok(p.includes('Eski gʻoya bir') && p.includes('Eski gʻoya ikki'));
   assert.ok(p.includes('Mushuk va robot'));
   assert.match(p, /Uzbek/);
-  assert.match(p, /2 sentences/);
+  assert.match(p, /4-5 sentences/);
   assert.match(p, /named protagonist/i);
   assert.match(p, /twist/i);
   assert.match(p, /chosen one/i);

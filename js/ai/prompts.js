@@ -42,7 +42,7 @@ export function buildIdeaPrompt({ language, seedText = '', avoid = [], ingredien
   const seed = String(seedText ?? '').trim();
   const lines = [
     `Invent one original comic book idea in ${langName(language)}.`,
-    'It must be a surprising, specific premise with a clear hook, a named protagonist and a twist, in at most 2 sentences.',
+    'It must be a surprising, specific premise with a clear hook, a named protagonist and a twist, written as 4-5 sentences: the setting, the named protagonist and what they want, the inciting event, the obstacle, and the twist.',
     'No clichés: no "chosen one", no "it was all a dream", no generic good-versus-evil.',
     `Use these ingredients: genre: ${ingredients.genre}; setting: ${ingredients.setting}; protagonist: ${ingredients.protagonist}; twist: ${ingredients.twist}; tone: ${ingredients.tone}.`,
   ];
