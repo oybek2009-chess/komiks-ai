@@ -8,7 +8,7 @@ import { confirmPaidFor } from './aiRun.js';
 import { confirmDialog, toast } from './dialogs.js';
 import { downloadPagePNG, downloadPDF, withBusy } from '../export/export.js';
 import { mountBubble, openPanelEditor } from './bubbleEditor.js';
-import { el, chipGroup, projectScreen } from './common.js';
+import { el, chipGroup, projectScreen, takeAutoStart, projectChanged } from './common.js';
 import { icon, iconButton, busyTarget } from './icons.js';
 
 const STAGES = {
@@ -109,13 +109,25 @@ export async function render(container, ctx) {
         el('div', { className: 'page-head' }, el('strong', { textContent: `${n}-sahifa` }), templates, png), sheet);
     }
 
+    // No panels yet: point at the next step (draw from the script, or write one first).
+    function emptyState() {
+      if (project.script?.trim()) {
+        return el('div', { className: 'empty-state' },
+          el('h2', { textContent: 'Ssenariy tayyor' }),
+          el('p', { textContent: 'Rasmlarni chizish uchun Generatsiya tugmasini bosing' }),
+          el('button', { className: 'primary big', textContent: 'Generatsiya', disabled: locked(), onclick: () => run('all') }));
+      }
+      return el('div', { className: 'empty-state' },
+        el('h2', { textContent: 'Avval ssenariy yozing' }),
+        el('p', { textContent: "Ssenariy yoki g'oya bo'lsa, komiksni chizish mumkin." }),
+        el('button', { className: 'primary', textContent: 'Ssenariyga o\'tish', onclick: () => ctx.navigate('script', project.id) }));
+    }
+
     function draw() {
       const pages = project.pages.filter((pg) => pg.panels.length);
       pagesBox.replaceChildren(...(pages.length
         ? pages.map((pg, i) => pageEl(pg, i + 1))
-        : [el('div', { className: 'empty-state' },
-          el('h2', { textContent: "Hali kadrlar yo'q" }),
-          el('p', { textContent: 'Generatsiya tugmasini bosing.' }))]));
+        : [emptyState()]));
       const list = runActions(project);
       actions.replaceChildren(...list.map((a) =>
         el('button', { type: 'button', textContent: a.label, disabled: locked(), onclick: () => { setMenu(false); run(a.mode); } })));
@@ -165,11 +177,12 @@ export async function render(container, ctx) {
         else { status.textContent = e?.message || 'Xatolik yuz berdi'; toast(status.textContent, 'error'); }
       } finally {
         abort = null;
-        if (!disposed) { progress.hidden = true; big.hidden = false; draw(); }
+        if (!disposed) { progress.hidden = true; big.hidden = false; draw(); projectChanged(project); }
       }
     }
 
     draw();
+    if (takeAutoStart(project.id)) run('all'); // one-shot from the Script screen's "next step"
   }, 'comic');
   if (!cleanup) return undefined;
   return () => { disposed = true; abort?.abort(); teardown(); cleanup(); };

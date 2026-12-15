@@ -4,7 +4,7 @@ import { updateProject } from '../store/db.js';
 import { clampPanelCount, setScript } from '../core/uihelpers.js';
 import { runAi } from './aiRun.js';
 import { toast } from './dialogs.js';
-import { el, field, chipGroup, projectScreen } from './common.js';
+import { el, field, chipGroup, projectScreen, requestAutoStart, projectChanged } from './common.js';
 
 export function render(container, ctx) {
   return projectScreen(container, ctx, 'Ssenariy', (root, project, save) => {
@@ -21,7 +21,7 @@ export function render(container, ctx) {
     const ai = el('button', { className: 'primary', textContent: 'AI bilan yozish' });
 
     idea.oninput = () => { project.idea = idea.value; save(); };
-    script.oninput = () => { project.script = script.value; save(); };
+    script.oninput = () => { project.script = script.value; save(); updateNext(); };
     count.oninput = () => { if (count.value !== '') { project.panelCountTarget = clampPanelCount(count.value); save(); } };
     count.onchange = () => { project.panelCountTarget = clampPanelCount(count.value); count.value = project.panelCountTarget; save(); };
     review.onchange = () => { project.reviewBeforeImages = review.checked; save(); };
@@ -36,8 +36,27 @@ export function render(container, ctx) {
         await updateProject(project.id, (p) => setScript(p, out));
         return out;
       });
-      if (text !== undefined && !save.isDisposed()) { project.script = text; script.value = text; }
+      if (text !== undefined && !save.isDisposed()) { project.script = text; script.value = text; updateNext(); }
     };
+
+    // Next step once a script exists: drawing happens on the Komiks screen.
+    const draw = el('button', { type: 'button', className: 'primary next-cta', onclick: async () => {
+      await save.now();
+      requestAutoStart(project.id);
+      ctx.navigate('comic', project.id);
+    } }, el('span', { className: 'next-num', textContent: '/ Keyingi qadam' }), el('span', { textContent: ' — Komiksni chizish' }));
+    const next = el('div', { className: 'next-step' }, draw,
+      el('button', { type: 'button', className: 'link-btn', textContent: "Avval personajlarni qo'shish", onclick: async () => {
+        await save.now();
+        ctx.navigate('characters', project.id);
+      } }));
+    let hadScript = null;
+    function updateNext() {
+      const has = !!project.script?.trim();
+      next.hidden = !has;
+      if (has !== hadScript) { hadScript = has; projectChanged(project); }
+    }
+    updateNext();
 
     const setting = (label, control) => el('div', { className: 'setting' }, el('span', { className: 'pill-label', textContent: label }), control);
     root.append(
@@ -47,6 +66,6 @@ export function render(container, ctx) {
         setting('Sahifa shabloni', template),
         setting('Til', el('div', { className: 'select-pill' }, lang)),
         el('label', { className: 'check' }, review, el('span', { textContent: "Avval kadrlarni ko'rib chiqish" }))),
-      field('Ssenariy', script));
+      field('Ssenariy', script), next);
   }, 'script');
 }

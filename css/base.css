@@ -181,3 +181,9 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); m
   *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; }
   .brand-cursor { animation: none; }
 }
+
+/* nav hint: Komiks has a script but no images yet */
+.tab.has-dot::after {
+  content: ""; position: absolute; top: 4px; right: 3px; width: 6px; height: 6px; background: var(--accent);
+}
+.tab.active.has-dot::after { left: 12px; right: 12px; bottom: 2px; top: auto; width: auto; height: 2px; }

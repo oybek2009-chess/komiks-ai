@@ -6,6 +6,8 @@ import * as style from './ui/style.js';
 import * as comic from './ui/comic.js';
 import { parseHash } from './core/route.js';
 import { toast } from './ui/dialogs.js';
+import { getProject } from './store/db.js';
+import { needsDrawing } from './core/uihelpers.js';
 
 // Screen registry: later tasks replace the modules in js/ui/ (each exports render(container, ctx)).
 export const screens = { projects, settings, script, characters, style, comic };
@@ -42,6 +44,7 @@ function drawNav(screen, projectId) {
       a.href = id === 'projects' || id === 'settings' ? `#/${id}` : `#/p/${projectId}/${id}`;
     }
     if (id === screen) { a.classList.add('active'); a.setAttribute('aria-current', 'page'); }
+    if (id === 'comic') a.dataset.tab = 'comic';
     nav.append(a);
   }
 }
@@ -52,6 +55,7 @@ async function renderRoute() {
   if (typeof cleanup === 'function') { try { cleanup(); } catch { /* ignore */ } }
   cleanup = null;
   drawNav(screen, projectId);
+  if (projectId) getProject(projectId).then((p) => { if (my === token) setComicDot(p); }, () => {});
   const view = document.getElementById('view');
   view.replaceChildren();
   try {
@@ -69,3 +73,17 @@ const onScroll = () => topbar?.classList.toggle('scrolled', window.scrollY > 4);
 window.addEventListener('scroll', onScroll, { passive: true });
 onScroll();
 renderRoute();
+
+// Lime dot on the Komiks tab while a script exists but nothing has been drawn yet.
+function setComicDot(project) {
+  const tab = document.querySelector('#nav [data-tab="comic"]');
+  if (!tab) return;
+  const on = needsDrawing(project);
+  tab.classList.toggle('has-dot', on);
+  if (on) tab.setAttribute('aria-description', 'rasmlar hali chizilmagan');
+  else tab.removeAttribute('aria-description');
+}
+window.addEventListener('komiks:project-changed', (e) => {
+  const { projectId } = parseHash(location.hash);
+  if (e.detail?.project?.id === projectId) setComicDot(e.detail.project);
+});

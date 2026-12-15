@@ -72,3 +72,18 @@ export function screenTitle(text) {
   if (SECTION_NUMS[text]) h.dataset.num = SECTION_NUMS[text];
   return h;
 }
+
+// One-shot "start generating when the Komiks screen opens" intent (in memory, so a reload
+// never re-triggers it). takeAutoStart() clears it.
+let autoStart = null;
+export function requestAutoStart(projectId) { autoStart = projectId; }
+export function takeAutoStart(projectId) {
+  const hit = autoStart === projectId;
+  autoStart = null;
+  return hit;
+}
+
+// Tells the shell (nav hints) that a project's script/images changed.
+export function projectChanged(project) {
+  window.dispatchEvent(new CustomEvent('komiks:project-changed', { detail: { project } }));
+}

@@ -80,3 +80,8 @@ export function upsertCharacter(project, character) {
   project.characters[i] = { ...prev, ...character, refImageId: character.refImageId ?? prev.refImageId ?? null };
   return true;
 }
+
+// Nav hint: a script exists but no panel image has been drawn yet.
+export function needsDrawing(project) {
+  return !!project?.script?.trim() && !coverImageId(project);
+}
