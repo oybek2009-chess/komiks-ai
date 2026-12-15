@@ -92,3 +92,9 @@ test('image prompt: never the caption, SFX or dialogue, nor words that make the 
   assert.doesNotMatch(two, /single figure/);
   assert.match(two, /\(1\) a black cat; \(2\) a grey wolf/); // two looks stay separate
 });
+
+test('locations: the split prompt lists them and every tagged panel draws the same place', () => {
+  assert.match(buildSplitPrompt(project), /- Park: sunny city park/);
+  const panels = parsePanels('{"panels":[{"description":"Ali runs","location":"Park"},{"description":"Ali sits","location":"PARK"}]}', project);
+  for (const p of panels) assert.match(buildImagePrompt(p, project), /Location: Park - sunny city park\./);
+});

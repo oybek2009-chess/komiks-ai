@@ -68,8 +68,35 @@
 .masonry > p.muted { padding: 8px; }
 
 /* ---------- style ---------- */
-.style-chips { gap: 8px; margin-bottom: 20px; }
-.style-chip { padding: 18px 22px; font-size: .85rem; background: var(--surface); }
+.style-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+@media (max-width: 719px) { .style-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
+.style-card {
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 8px 12px; text-align: left;
+  min-width: 0; white-space: normal; overflow-wrap: anywhere;
+  background: var(--surface); border: 1px solid var(--line); color: var(--text); text-transform: none; letter-spacing: 0;
+  transition: border-color var(--ease), box-shadow var(--ease), transform var(--ease);
+}
+.style-card:hover:not(:disabled) { border-color: var(--muted); transform: translateY(-2px); background: var(--surface); }
+.style-card[aria-pressed="true"], .style-card[aria-pressed="true"]:hover:not(:disabled) {
+  border-color: var(--accent); background: var(--surface); color: var(--text);
+  box-shadow: 0 0 0 1px var(--accent), 0 0 18px rgba(212, 255, 30, .28);
+}
+.style-art { position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--line); background: #000; }
+.style-preview { display: block; width: 100%; height: 100%; }
+.style-check {
+  position: absolute; top: 6px; right: 6px; display: none; place-items: center; width: 24px; height: 24px;
+  background: var(--accent); color: var(--on-accent); font: 800 .85rem/1 var(--mono);
+}
+.style-card[aria-pressed="true"] .style-check { display: grid; }
+.style-name { font: 800 .8rem/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.style-desc { font-size: .78rem; line-height: 1.35; color: var(--muted); }
+.style-card[aria-pressed="true"] .style-name { color: var(--accent); }
+.loc-help { max-width: 720px; margin: -4px 0 16px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--surface); }
+.loc-help-label { display: block; margin-bottom: 6px; font: 700 .72rem/1.2 var(--mono); letter-spacing: .08em; color: var(--accent); }
+.loc-help p { margin: 0; font-size: .9rem; color: var(--text); }
+.loc-empty { padding: 8px; display: grid; gap: 10px; align-content: start; }
+.loc-empty p { margin: 0; }
+.loc-example { padding: 8px 12px; font-size: .78rem; border: 1px dashed var(--line); }
 .screen-style > .field { max-width: 560px; }
 
 /* ---------- comic ---------- */
@@ -179,7 +206,6 @@ button.big { padding: 14px 26px; font-size: .95rem; }
   .progress-info { min-width: 0; flex: 1; }
   .model-row { grid-template-columns: 1fr; }
   .settings-card { padding: 16px; }
-  .style-chip { padding: 12px 16px; }
 }
 
 /* character card: save state */
