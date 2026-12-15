@@ -277,3 +277,60 @@ textarea.is-generating::placeholder { color: var(--accent); opacity: 1; animatio
 .bubble, .sfx { touch-action: pan-x pan-y; -webkit-touch-callout: none; }
 .bubble-handle { touch-action: none; }
 .bubble.dragging, .sfx.dragging { outline: 2px dashed var(--accent); outline-offset: 2px; }
+
+/* ---------- Script screen: formatted script (KO'RINISH) ---------- */
+.sd-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.sd-label { font: 700 .75rem/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.script-doc { display: grid; gap: 14px; }
+.sd-title { margin: 4px 0 2px; font: 800 clamp(1.4rem, 4vw, 2.1rem)/1.1 var(--mono); text-transform: uppercase; color: var(--text); }
+.sd-card { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--accent); padding: 14px 16px 12px; display: grid; gap: 10px; }
+.sd-card-head { display: flex; align-items: baseline; gap: 10px; }
+.sd-kadr { font: 800 1.15rem/1 var(--mono); letter-spacing: .06em; color: var(--text); }
+.sd-num { font: 800 1.6rem/1 var(--mono); color: var(--accent); }
+.sd-tools { margin-left: auto; display: flex; gap: 4px; }
+.sd-tools .icon-btn { width: 32px; height: 32px; }
+.sd-rule { border: 0; border-top: 1px solid var(--line); margin: 0; }
+.sd-line { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.sd-line > .sd-del { margin-left: auto; width: 30px; height: 30px; flex: none; opacity: .55; }
+.sd-line:hover > .sd-del, .sd-line:focus-within > .sd-del { opacity: 1; }
+.sd-edit { min-width: 3ch; outline: none; overflow-wrap: anywhere; cursor: text; }
+.sd-edit:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.sd-edit:empty::before { content: attr(data-placeholder); color: var(--muted); opacity: .7; }
+.sd-ico { color: var(--muted); flex: none; padding-top: 2px; }
+.sd-scene { flex: 1; font-style: italic; color: var(--muted); }
+.sd-speaker {
+  flex: none; padding: 4px 10px; border: 1px solid var(--accent); color: var(--accent);
+  font: 800 .78rem/1.3 var(--mono); text-transform: uppercase; letter-spacing: .05em; max-width: 40%;
+}
+.sd-bubble {
+  flex: 1; position: relative; padding: 8px 12px; background: #f4f1e8; color: #14141c; font-weight: 600;
+  border: 2px solid #14141c; border-radius: 14px;
+}
+.sd-bubble::before { content: ""; position: absolute; left: -9px; top: 10px; border: 8px solid transparent; border-right-color: #14141c; border-left: 0; }
+.sd-thought { flex: 1; display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; border: 2px dashed var(--muted); border-radius: 18px; color: var(--text); font-style: italic; }
+.sd-cloud { color: var(--muted); }
+.sd-thought-text { flex: 1; }
+.sd-sfx {
+  display: inline-block; padding: 4px 12px; transform: rotate(-3deg) skewX(-6deg);
+  font: 900 1.25rem/1.1 Impact, "Arial Black", sans-serif; letter-spacing: .04em; text-transform: uppercase;
+  color: #ff6a00; -webkit-text-stroke: 1px #14141c; background: #1d1206; border: 2px solid #ff2d2d;
+}
+.sd-caption { flex: 1; padding: 8px 12px; background: #fbf3dc; color: #2a2414; font-style: italic; border: 1px solid #14141c; }
+.sd-text { flex: 1; color: var(--text); }
+.sd-add-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sd-add, .sd-add-panel {
+  background: transparent; border: 1px dashed var(--line); color: var(--muted); padding: 6px 12px;
+  font: 700 .75rem/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+}
+.sd-add:hover, .sd-add-panel:hover { border-color: var(--accent); color: var(--accent); }
+.sd-add-panel { width: 100%; padding: 12px; }
+.sd-menu { display: flex; flex-wrap: wrap; gap: 6px; }
+.sd-menu .chip { padding: 5px 10px; font-size: .72rem; border: 1px solid var(--line); }
+.script-doc.sd-anim > * { animation: sd-in 360ms ease both; animation-delay: calc(var(--i, 0) * 70ms); }
+@keyframes sd-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .script-doc.sd-anim > * { animation: none; } }
+@media (max-width: 719px) {
+  .sd-line { flex-wrap: wrap; }
+  .sd-speaker { max-width: none; }
+  .sd-bubble::before { display: none; }
+}

@@ -4,12 +4,13 @@ import { clampPanelCount, setScript } from '../core/uihelpers.js';
 import { runAi } from './aiRun.js';
 import { toast } from './dialogs.js';
 import { attachIdeaAssist } from './ideaAssist.js';
+import { mountScriptField } from './scriptView.js';
+import { cleanScript } from '../core/scriptdoc.js';
 import { el, field, chipGroup, templateChips, projectScreen, requestAutoStart, projectChanged, subline } from './common.js';
 
 export function render(container, ctx) {
   return projectScreen(container, ctx, 'Ssenariy', (root, project, save) => {
     const idea = el('textarea', { rows: 3, value: project.idea ?? '', placeholder: "Komiks g'oyasini yozing..." });
-    const script = el('textarea', { rows: 16, value: project.script ?? '', placeholder: 'Ssenariy matni...' });
     const count = el('input', { type: 'number', min: 1, max: 24, value: project.panelCountTarget ?? 8 });
     count.setAttribute('aria-label', 'Kadrlar soni (1-24)');
     const template = chipGroup('Sahifa shabloni', templateChips(), project.defaultTemplate,
@@ -26,7 +27,7 @@ export function render(container, ctx) {
     root.querySelector('h1').after(sub);
 
     idea.oninput = () => { project.idea = idea.value; save(); };
-    script.oninput = () => { project.script = script.value; save(); updateNext(); };
+    const scriptField = mountScriptField(project, { onChange: () => { save(); updateNext(); } });
     count.oninput = () => { if (count.value !== '') { project.panelCountTarget = clampPanelCount(count.value); save(); updateSub(); } };
     count.onchange = () => { project.panelCountTarget = clampPanelCount(count.value); count.value = project.panelCountTarget; save(); };
     review.onchange = () => { project.reviewBeforeImages = review.checked; save(); updateNext(); };
@@ -37,11 +38,11 @@ export function render(container, ctx) {
       const text = await runAi(ai, 'Yozilmoqda...', async (settings, chain) => {
         const { value } = await chain.run('text', (p) => p.generateText(
           buildScriptPrompt(project.idea, project.language, project.panelCountTarget), { settings }));
-        const out = value.trim();
+        const out = cleanScript(value); // the AI's markdown in the clean format
         await updateProject(project.id, (p) => setScript(p, out));
         return out;
       });
-      if (text !== undefined && !save.isDisposed()) { project.script = text; script.value = text; updateNext(); }
+      if (text !== undefined && !save.isDisposed()) { project.script = text; scriptField.showView(true); updateNext(); }
     };
 
     // Next step once a script exists: drawing happens on the Komiks screen
@@ -74,6 +75,6 @@ export function render(container, ctx) {
         setting('Sahifa shabloni', template),
         setting('Til', el('div', { className: 'select-pill' }, lang)),
         el('label', { className: 'check' }, review, el('span', { textContent: "Avval kadrlarni ko'rib chiqish" }))),
-      field('Ssenariy', script), next);
+      scriptField.root, next);
   }, 'script');
 }

@@ -7,6 +7,7 @@ import {
 import { pageSlots, paginate, assignTemplate, dynamicVariants, DYNAMIC_COUNTS } from './layout.js';
 import { uid } from './project.js';
 import { DEFAULTS } from './defaults.js';
+import { cleanScript } from './scriptdoc.js';
 
 const DYNAMIC_DEFAULT = 'dyn';
 const NEED_INPUT = "Ssenariy yoki g'oya kiriting";
@@ -51,7 +52,7 @@ export async function generateComic(project, opts = {}) {
       progress('script', 0, 1, null, 'Ssenariy yozilmoqda');
       const { value, provider } = await chain.run('text', (p) =>
         p.generateText(buildScriptPrompt(project.idea, project.language, project.panelCountTarget), { settings, signal }));
-      project.script = String(value).trim();
+      project.script = cleanScript(value); // the AI's markdown in the Script screen's clean format
       await saveProject(project);
       progress('script', 1, 1, provider, '');
     }
