@@ -17,6 +17,8 @@ const hasAi = (env) => !!env?.AI && typeof env.AI.run === 'function';
 // FLUX.1 schnell, 1024x1024 JPEG; the app crops it to the panel. Size is not a model input.
 export const CF_IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell';
 const CF_MAX_PROMPT = 2048;
+const NSFW = /8007|NSFW/i;
+const NSFW_TRIES = 3;
 export async function cfImage(body, env, cors) {
   if (!hasAi(env)) return json({ error: 'unavailable' }, 501, cors);
   const { prompt } = body; // flux-1-schnell on Workers AI rejects a seed field
@@ -25,10 +27,18 @@ export async function cfImage(body, env, cors) {
   const steps = Number.isInteger(body.steps) ? Math.min(8, Math.max(1, body.steps)) : 4;
   const input = { prompt: prompt.slice(0, CF_MAX_PROMPT), steps };
   let out;
-  try {
-    out = await env.AI.run(CF_IMAGE_MODEL, input);
-  } catch (e) {
-    return aiError(e, cors);
+  // flux-schnell sometimes refuses a harmless prompt ("8007: Input prompt contains NSFW content"):
+  // the same input is tried up to NSFW_TRIES times; a lasting refusal is 422 blocked, which the
+  // app treats as a refused prompt, not as a used-up free limit.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      out = await env.AI.run(CF_IMAGE_MODEL, input);
+      break;
+    } catch (e) {
+      const msg = String(e?.message ?? e);
+      if (!NSFW.test(msg)) return aiError(e, cors);
+      if (attempt >= NSFW_TRIES) return json({ error: 'blocked', detail: msg.slice(0, 200) }, 422, cors);
+    }
   }
   if (typeof out?.image !== 'string' || !out.image) return json({ error: 'upstream' }, 502, cors);
   let bytes;

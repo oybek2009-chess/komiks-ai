@@ -42,12 +42,17 @@ function markRateLimited(err) {
 }
 
 // Runs the routes in order, moving on after a recoverable failure (quota, unavailable, server...).
+// A prompt the Workers AI route refused (cfBlocked) is still tried on the next route, but when that
+// fails too the refusal is reported, not the later route's quota: the free limit was not used up.
 async function withFallback(...routes) {
+  let refused = null;
   for (let i = 0; ; i++) {
     try {
       return await routes[i]();
     } catch (err) {
       markRateLimited(err);
+      if (err?.cfBlocked && i < routes.length - 1) { refused = err; continue; }
+      if (refused && !err?.rateLimited) throw refused;
       if (i === routes.length - 1 || !(err instanceof ProviderError) || err.rateLimited || !FALLBACK_KINDS.has(err.kind)) throw err;
       // the proxy refused the body size: the fallback routes drop the reference images
       if (err.kind === 'toolarge') console.warn('Komiks server: request too large (413), using the route without references');
@@ -95,6 +100,11 @@ export default {
         } catch (err) {
           // 501: the worker has no AI binding yet
           if (err instanceof ProviderError && /unavailable/.test(err.message)) err.kind = 'server';
+          // 422 blocked: flux-schnell's NSFW false positive, still refused after the worker's retries
+          if (err instanceof ProviderError && /HTTP 422\b/.test(err.message) && /blocked/.test(err.message)) {
+            err.kind = 'blocked';
+            err.cfBlocked = true;
+          }
           throw err;
         }
       },

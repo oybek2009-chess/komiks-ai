@@ -203,3 +203,15 @@ test('server: /cf/image gets steps from the image quality setting', async () => 
   const { CF_STEPS } = await import('../js/ai/providers/server.js');
   assert.deepEqual(CF_STEPS, { fast: 4, balanced: 6, best: 8 });
 });
+
+test('image: a Workers AI NSFW false positive (422 blocked) is a refused prompt, never quota', async () => {
+  // pollinations is tried next; when it is out of balance (402) the panel fails as blocked
+  mock((url) => (url.endsWith('/gemini/generate') ? json({ error: 'x' }, 429)
+    : url.endsWith('/cf/image') ? json({ error: 'blocked', detail: '8007: Input prompt contains NSFW content' }, 422)
+      : json({ error: 'upstream', status: 402, detail: 'Payment Required' }, 502)));
+  await assert.rejects(server.generateImage('draw', { settings, rect }), (e) => e.kind === 'blocked' && e.kind !== 'quota');
+  assert.deepEqual(calls.map((c) => c.url.split('/').slice(-2).join('/')), ['gemini/generate', 'cf/image', 'pollinations/image']);
+  // and a working pollinations route still draws the panel
+  mock((url) => (url.endsWith('/cf/image') ? json({ error: 'blocked' }, 422) : url.endsWith('/pollinations/image') ? jpeg() : json({ error: 'x' }, 429)));
+  assert.equal((await server.generateImage('draw', { settings, rect })).size, 3);
+});

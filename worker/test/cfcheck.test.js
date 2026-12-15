@@ -81,3 +81,36 @@ test('cf check: Origin required, other origins refused, POST only, no AI binding
   assert.equal(none.status, 501);
   assert.deepEqual(await none.json(), { error: 'unavailable' });
 });
+
+// ---- /cf/image: flux-schnell's false-positive NSFW refusals (8007) ----
+const postImage = (e, body) => worker.fetch(new Request('https://w.example/cf/image', {
+  method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': `13.0.0.${++n}` }, body: JSON.stringify(body),
+}), e);
+const NSFW = () => { throw new Error('8007: Input prompt contains NSFW content.'); };
+
+test('cf image: an 8007 NSFW refusal is retried; a later success is returned', async () => {
+  let k = 0;
+  const { env, calls } = aiEnv(async () => (++k < 3 ? NSFW() : { image: B64 }));
+  const res = await postImage(env, { prompt: 'a boy in a park' });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'image/jpeg');
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls[2], calls[0], 'the same input every time');
+});
+
+test('cf image: after 3 NSFW refusals the answer is 422 blocked (not 502, not quota)', async () => {
+  const { env, calls } = aiEnv(async () => NSFW());
+  const res = await postImage(env, { prompt: 'a boy in a park' });
+  assert.equal(res.status, 422);
+  assert.equal((await res.json()).error, 'blocked');
+  assert.equal(calls.length, 3);
+});
+
+test('cf image: other errors are not retried', async () => {
+  const quota = aiEnv(async () => { throw new Error('4006: daily free allocation'); });
+  assert.equal((await postImage(quota.env, { prompt: 'p' })).status, 429);
+  assert.equal(quota.calls.length, 1);
+  const other = aiEnv(async () => { throw new Error('5006: bad input'); });
+  assert.equal((await postImage(other.env, { prompt: 'p' })).status, 502);
+  assert.equal(other.calls.length, 1);
+});
