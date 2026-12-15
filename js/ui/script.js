@@ -4,6 +4,7 @@ import { updateProject } from '../store/db.js';
 import { clampPanelCount, setScript } from '../core/uihelpers.js';
 import { runAi } from './aiRun.js';
 import { toast } from './dialogs.js';
+import { attachIdeaAssist } from './ideaAssist.js';
 import { el, field, chipGroup, projectScreen, requestAutoStart, projectChanged, subline } from './common.js';
 
 export function render(container, ctx) {
@@ -19,6 +20,7 @@ export function render(container, ctx) {
     lang.setAttribute('aria-label', 'Til');
     for (const [v, t] of [['uz', "O'zbekcha"], ['en', 'English'], ['ru', 'Русский']]) lang.append(el('option', { value: v, textContent: t, selected: v === project.language }));
     const ai = el('button', { className: 'primary', textContent: 'AI bilan yozish' });
+    const assist = attachIdeaAssist(idea, { getLanguage: () => project.language });
     const sub = subline();
     const updateSub = () => { sub.textContent = `> ${project.panelCountTarget ?? 8} kadr // ${project.defaultTemplate ?? '-'} shablon`; };
     updateSub();
@@ -67,7 +69,7 @@ export function render(container, ctx) {
 
     const setting = (label, control) => el('div', { className: 'setting' }, el('span', { className: 'pill-label', textContent: label }), control);
     root.append(
-      el('div', { className: 'idea-box' }, field("G'oya", idea), el('div', { className: 'idea-actions' }, ai)),
+      el('div', { className: 'idea-box' }, field("G'oya", idea), el('div', { className: 'idea-actions' }, assist.live, assist.button, ai)),
       el('div', { className: 'settings-row' },
         setting('Kadrlar soni (1-24)', el('div', { className: 'count-pill' }, count)),
         setting('Sahifa shabloni', template),

@@ -7,6 +7,7 @@ import { confirmDialog, toast } from './dialogs.js';
 import { el, field, chipGroup, screenTitle, subline, requestAutoStart } from './common.js';
 import { statusCard } from './statusCard.js';
 import { iconButton, busyTarget } from './icons.js';
+import { attachIdeaAssist } from './ideaAssist.js';
 
 function dataUrlToBlob(url) {
   const comma = url.indexOf(',');
@@ -151,6 +152,7 @@ export async function render(container, ctx) {
 
   const idea = el('textarea', { rows: 4, placeholder: "Masalan: 1000-darajali qahramon qayta tug'ilib, 1-sinfga boradi" });
   idea.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) createFull(); });
+  const assist = attachIdeaAssist(idea, { getLanguage: () => lang.value });
   const count = el('input', { type: 'number', min: 1, max: 24, value: 8 });
   count.setAttribute('aria-label', 'Kadrlar soni (1-24)');
   count.onchange = () => { count.value = clampPanelCount(count.value); };
@@ -182,6 +184,7 @@ export async function render(container, ctx) {
         sub,
         el('div', { className: 'idea-hero' },
           field("G'oya", idea),
+          el('div', { className: 'idea-tools' }, assist.button, assist.live),
           el('div', { className: 'settings-row' },
             opt('Kadrlar soni', el('div', { className: 'count-pill' }, count)),
             opt('Shablon', templates),

@@ -10,9 +10,10 @@ const model = (s, kind) => s?.models?.gemini?.[kind] || DEFAULTS.models.gemini[k
 
 // Request builders and response parsers, shared with the server provider
 // (which sends the same bodies through the proxy).
-export function buildTextBody(prompt, json = false) {
+export function buildTextBody(prompt, json = false, temperature) {
   const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }] };
   if (json) body.generationConfig = { responseMimeType: 'application/json' };
+  if (Number.isFinite(temperature)) body.generationConfig = { ...body.generationConfig, temperature };
   return body;
 }
 
@@ -55,8 +56,8 @@ export default {
   paid: true,
   isConfigured: (settings) => key(settings) !== '',
 
-  async generateText(prompt, { settings, json = false, signal } = {}) {
-    return parseText(await call(model(settings, 'text'), buildTextBody(prompt, json), settings, signal));
+  async generateText(prompt, { settings, json = false, signal, temperature } = {}) {
+    return parseText(await call(model(settings, 'text'), buildTextBody(prompt, json, temperature), settings, signal));
   },
 
   async generateImage(prompt, { settings, refs = [], rect, signal } = {}) {

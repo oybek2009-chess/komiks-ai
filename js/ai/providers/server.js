@@ -49,9 +49,9 @@ export default {
   paid: false,
   isConfigured: (settings) => !!proxy(settings),
 
-  async generateText(prompt, { settings, json = false, signal } = {}) {
+  async generateText(prompt, { settings, json = false, signal, temperature } = {}) {
     return withFallback(
-      async () => parseText(await gemini(settings, 'text', buildTextBody(prompt, json), signal), ID),
+      async () => parseText(await gemini(settings, 'text', buildTextBody(prompt, json, temperature), signal), ID),
       async () => {
         const body = {
           model: model(settings, 'pollinations', 'text'),

@@ -16,6 +16,22 @@ export function buildScriptPrompt(idea, language, panelCountTarget) {
     + 'Reply with the script text only.';
 }
 
+// "Tab writes an idea": a fresh premise from random ingredients, never one of the recent ideas.
+export function buildIdeaPrompt({ language, seedText = '', avoid = [], ingredients = {} } = {}) {
+  const seed = String(seedText ?? '').trim();
+  const lines = [
+    `Invent one original comic book idea in ${langName(language)}.`,
+    'It must be a surprising, specific premise with a clear hook, a named protagonist and a twist, in at most 2 sentences.',
+    'No clichés: no "chosen one", no "it was all a dream", no generic good-versus-evil.',
+    `Use these ingredients: genre: ${ingredients.genre}; setting: ${ingredients.setting}; protagonist: ${ingredients.protagonist}; twist: ${ingredients.twist}; tone: ${ingredients.tone}.`,
+  ];
+  if (seed) lines.push(`Start from the user's text below. Keep the user's words and continue or expand them into the full idea:\n${seed}`);
+  const recent = (avoid ?? []).filter((x) => typeof x === 'string' && x.trim());
+  if (recent.length) lines.push(`Do not repeat these earlier ideas or their premises:\n${recent.map((x) => `- ${x}`).join('\n')}`);
+  lines.push('Reply with the idea text only, no title, no quotes.');
+  return lines.join('\n');
+}
+
 export function buildSplitPrompt(project) {
   const hasChars = (project.characters ?? []).length > 0;
   const chars = (project.characters ?? []).map((c) => `- ${c.name}: ${c.description ?? ''}`).join('\n') || '- (none)';

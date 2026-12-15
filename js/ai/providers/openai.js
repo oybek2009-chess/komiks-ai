@@ -14,10 +14,11 @@ export default {
   paid: true,
   isConfigured: (settings) => key(settings) !== '',
 
-  async generateText(prompt, { settings, json = false, signal } = {}) {
+  async generateText(prompt, { settings, json = false, signal, temperature } = {}) {
     const k = key(settings);
     const body = { model: model(settings, 'text'), messages: [{ role: 'user', content: prompt }] };
     if (json) body.response_format = { type: 'json_object' };
+    if (Number.isFinite(temperature)) body.temperature = temperature;
     const res = await request(ID, `${BASE}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${k}` },

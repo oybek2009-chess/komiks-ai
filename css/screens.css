@@ -46,7 +46,7 @@
 .idea-box { position: relative; padding: 16px; margin-bottom: 20px; border: 1px solid var(--line); background: var(--surface); }
 .idea-box .field { margin: 0; }
 .idea-box textarea { font-size: 1rem; min-height: 96px; }
-.idea-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
+.idea-actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 12px; }
 .settings-row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin: 0 0 20px; }
 .count-pill input[type=number] { width: 84px; padding: 9px 12px; text-align: center; font-family: var(--mono); }
 .select-pill select { width: auto; padding: 9px 38px 9px 12px; }
@@ -228,3 +228,16 @@ button.save-btn.is-saved::after { content: none; }
   .how-steps li { border-right: 0; border-bottom: 1px solid var(--line); }
   .how-steps li:last-child { border-bottom: 0; }
 }
+
+/* Tab writes an idea */
+.idea-tools { display: flex; justify-content: flex-end; margin-top: -6px; }
+.idea-dice {
+  font: 800 .75rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase;
+  padding: 8px 12px; border: 1px dashed var(--accent); color: var(--accent); background: transparent;
+}
+.idea-dice:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); border-style: solid; }
+.idea-dice:disabled { opacity: .5; cursor: progress; }
+textarea.is-generating { font-family: var(--mono); letter-spacing: .06em; border-color: var(--accent); cursor: progress; }
+textarea.is-generating::placeholder { color: var(--accent); opacity: 1; animation: idea-blink 1s steps(2) infinite; }
+@keyframes idea-blink { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { textarea.is-generating::placeholder { animation: none; } }
