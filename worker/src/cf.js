@@ -1,6 +1,7 @@
 // Cloudflare Workers AI routes (free daily allocation, shared by both routes):
 //   POST /cf/image  {prompt, steps}     -> image/jpeg  (FLUX.1 schnell)
-//   POST /cf/check  {image, question}   -> {answer}    (LLaVA 1.5 7B vision)
+//   POST /cf/check  {image, question}   -> {answer}    (Llama 4 Scout vision)
+//   POST /cf/text   {messages, json?, temperature?} -> {text} (Llama 3.3 70B fp8-fast)
 // Bodies are rebuilt from known fields only. Any AI error that looks like the daily free allocation
 // (e.g. 4006) is 429 quota so the app moves on; other AI errors are 502 upstream.
 

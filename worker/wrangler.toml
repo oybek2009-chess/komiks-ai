@@ -5,9 +5,11 @@ compatibility_date = "2026-12-01"
 [vars]
 ALLOWED_ORIGINS = "https://oybek2009-chess.github.io,http://localhost:5173,http://127.0.0.1:5173"
 
-# Secret (not stored here): npx wrangler@4 secret put GEMINI_API_KEY
+# Secrets (not stored here): npx wrangler@4 secret put GEMINI_API_KEY
+# Optional: npx wrangler@4 secret put TOGETHER_API_KEY   (POST /together/image, FLUX.1 schnell Free)
 
-# Workers AI (~10k free neurons a day): POST /cf/image (FLUX.1 schnell) and
-# POST /cf/check (@cf/llava-hf/llava-1.5-7b-hf vision, automatic image check)
+# Workers AI (~10k free neurons a day): POST /cf/image (FLUX.1 schnell),
+# POST /cf/text (@cf/meta/llama-3.3-70b-instruct-fp8-fast) and
+# POST /cf/check (@cf/meta/llama-4-scout-17b-16e-instruct vision, automatic image check)
 [ai]
 binding = "AI"

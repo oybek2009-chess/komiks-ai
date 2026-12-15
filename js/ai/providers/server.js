@@ -42,21 +42,45 @@ function markRateLimited(err) {
 }
 
 // Runs the routes in order, moving on after a recoverable failure (quota, unavailable, server...).
-// A prompt the Workers AI route refused (cfBlocked) is still tried on the next route, but when that
-// fails too the refusal is reported, not the later route's quota: the free limit was not used up.
+// A prompt a free FLUX route refused (cfBlocked: Workers AI or Together) is still tried on the next
+// routes, but when they fail too the refusal is reported, not a later route's quota: the free limit
+// was not used up.
 async function withFallback(...routes) {
   let refused = null;
   for (let i = 0; ; i++) {
+    const last = i === routes.length - 1;
     try {
       return await routes[i]();
     } catch (err) {
       markRateLimited(err);
-      if (err?.cfBlocked && i < routes.length - 1) { refused = err; continue; }
-      if (refused && !err?.rateLimited) throw refused;
-      if (i === routes.length - 1 || !(err instanceof ProviderError) || err.rateLimited || !FALLBACK_KINDS.has(err.kind)) throw err;
+      if (!(err instanceof ProviderError) || err.rateLimited) throw err;
+      if (err.cfBlocked) { refused ??= err; if (last) throw refused; continue; }
+      if (!FALLBACK_KINDS.has(err.kind)) throw err;
+      if (last) throw refused ?? err;
       // the proxy refused the body size: the fallback routes drop the reference images
       if (err.kind === 'toolarge') console.warn('Komiks server: request too large (413), using the route without references');
     }
+  }
+}
+
+// 501 unavailable (no AI binding / no Together key) -> server; 422 blocked -> a refused prompt.
+function freeRouteError(err) {
+  if (!(err instanceof ProviderError)) return err;
+  if (/unavailable/.test(err.message)) err.kind = 'server';
+  if (/HTTP 422\b/.test(err.message) && /blocked/.test(err.message)) {
+    err.kind = 'blocked';
+    err.cfBlocked = true;
+  }
+  return err;
+}
+
+async function freeImage(settings, path, body, signal) {
+  try {
+    const blob = await readImage(await post(settings, path, body, signal), ID);
+    if (!blob.size) throw blocked(ID, 'empty image');
+    return blob;
+  } catch (err) {
+    throw freeRouteError(err);
   }
 }
 
@@ -69,6 +93,16 @@ export default {
   async generateText(prompt, { settings, json = false, signal, temperature } = {}) {
     return withFallback(
       async () => parseText(await gemini(settings, 'text', buildTextBody(prompt, json, temperature), signal), ID),
+      // free Cloudflare Workers AI LLM
+      async () => {
+        const body = { messages: [{ role: 'user', content: json ? `${prompt}\n\nRespond with valid JSON only.` : prompt }] };
+        if (json) body.json = true;
+        if (Number.isFinite(temperature)) body.temperature = temperature;
+        let data;
+        try { data = await readJson(await post(settings, '/cf/text', body, signal), ID); } catch (err) { throw freeRouteError(err); }
+        if (typeof data?.text !== 'string' || !data.text.trim()) throw new ProviderError(`${ID}: no text from /cf/text`, { provider: ID, kind: 'server' });
+        return data.text;
+      },
       async () => {
         const body = {
           model: model(settings, 'pollinations', 'text'),
@@ -92,21 +126,14 @@ export default {
     return withFallback(
       async () => parseImage(await gemini(settings, 'image', await buildImageBody(prompt, refs, rect), signal), ID),
       // free Cloudflare Workers AI (square 1024 image; the app crops it to the panel with coverRect)
+      // (422 blocked there: flux-schnell's NSFW false positive, still refused after the worker's retries)
+      async () => freeImage(settings, '/cf/image', cfBody(), signal),
+      // Together AI's free FLUX.1 schnell (10 a minute; 501 when the worker has no Together key)
       async () => {
-        try {
-          const blob = await readImage(await post(settings, '/cf/image', cfBody(), signal), ID);
-          if (!blob.size) throw blocked(ID, 'empty image');
-          return blob;
-        } catch (err) {
-          // 501: the worker has no AI binding yet
-          if (err instanceof ProviderError && /unavailable/.test(err.message)) err.kind = 'server';
-          // 422 blocked: flux-schnell's NSFW false positive, still refused after the worker's retries
-          if (err instanceof ProviderError && /HTTP 422\b/.test(err.message) && /blocked/.test(err.message)) {
-            err.kind = 'blocked';
-            err.cfBlocked = true;
-          }
-          throw err;
-        }
+        const { width, height } = imageSizeFor(rect, 'pollinations');
+        const body = { prompt, width, height };
+        if (seed != null) body.seed = seed;
+        return freeImage(settings, '/together/image', body, signal);
       },
       async () => {
         const { width, height } = imageSizeFor(rect, 'pollinations');
