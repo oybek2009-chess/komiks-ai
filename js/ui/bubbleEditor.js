@@ -87,7 +87,8 @@ function trackDrag(e, panelEl, isLocked, snapshot, immediate, apply, onDone) {
 
 // Draggable, resizable bubble over a panel. Box values are fractions of the panel (0..1).
 // panelEl: the positioned panel element; rect: page-pixel size of the panel.
-export function mountBubble(panelEl, d, rect, { isLocked, onChange, onMove = () => {}, upper = false }) {
+// constrain(d) -> box keeps it inside the panel polygon (panelfit.js).
+export function mountBubble(panelEl, d, rect, { isLocked, onChange, onMove = () => {}, upper = false, constrain = () => ({}) }) {
   const box = el('div', { className: 'bubble' });
   const handle = el('div', { className: 'bubble-handle', title: "O'lchamini o'zgartirish" });
   box.append(handle);
@@ -99,7 +100,7 @@ export function mountBubble(panelEl, d, rect, { isLocked, onChange, onMove = () 
   }
 
   const track = (e, apply, immediate) => trackDrag(e, panelEl, isLocked, () => ({ ...d }), immediate,
-    (start, fx, fy) => { Object.assign(d, apply(start, fx, fy)); draw(); onMove(); }, onChange);
+    (start, fx, fy) => { Object.assign(d, apply(start, fx, fy)); Object.assign(d, constrain(d)); draw(); onMove(); }, onChange);
   box.addEventListener('pointerdown', (e) => track(e, moveBox, false));
   handle.addEventListener('pointerdown', (e) => track(e, resizeBox, true));
   draw();
@@ -139,7 +140,8 @@ export function sfxSvg(l) {
 }
 
 // Draggable, resizable sound effect; may stick out of the panel a little.
-export function mountSfx(panelEl, s, rect, { isLocked, onChange }) {
+// constrain(s) -> s keeps it inside the page and the panel's allowed overflow.
+export function mountSfx(panelEl, s, rect, { isLocked, onChange, constrain = (v) => v }) {
   const box = el('div', { className: 'sfx' });
   box.setAttribute('aria-label', `Ovoz effekti: ${s.text}`);
   const handle = el('div', { className: 'bubble-handle', title: "O'lchamini o'zgartirish" });
@@ -150,7 +152,7 @@ export function mountSfx(panelEl, s, rect, { isLocked, onChange }) {
     box.prepend(sfxSvg(sfxLayout(s, rect.w, rect.h, measureText)));
   }
   const track = (e, apply, immediate) => trackDrag(e, panelEl, isLocked, () => ({ ...s }), immediate,
-    (start, fx, fy) => { Object.assign(s, apply(start, fx, fy)); draw(); }, onChange);
+    (start, fx, fy) => { Object.assign(s, constrain({ ...apply(start, fx, fy), manual: true })); draw(); }, onChange);
   box.addEventListener('pointerdown', (e) => track(e, moveSfx, false));
   handle.addEventListener('pointerdown', (e) => track(e, resizeSfx, true));
   draw();

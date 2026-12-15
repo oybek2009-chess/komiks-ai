@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   clampBox, moveBox, resizeBox, toFraction, defaultBubbleBox, templateOptions, imageCount,
   confirmPlan, runActions, coverRect, bubbleLayout, bubbleShape, MIN_W, MIN_H,
+  MIN_BUBBLE_FONT,
 } from '../js/core/comicmath.js';
 
 const inside = (b) => b.x >= 0 && b.y >= 0 && b.x + b.w <= 1 + 1e-9 && b.y + b.h <= 1 + 1e-9;
@@ -121,12 +122,12 @@ test('bubbleLayout: long Uzbek text shrinks to fit, lines stay in the bubble', (
   const short = bubbleLayout({ ...d, text: 'Salom' }, 700, 900, measure);
   const long = bubbleLayout(d, 700, 900, measure);
   assert.ok(long.fontPx < short.fontPx);
-  assert.ok(long.fontPx >= 10);
+  assert.ok(long.fontPx >= MIN_BUBBLE_FONT); // never unreadably small
   assert.equal(long.x, 70);
   assert.equal(long.w, 350);
   for (const l of long.lines) assert.ok(l.y > 0 && l.y < long.h, 'line inside bubble');
   const huge = bubbleLayout({ ...d, text: 'x '.repeat(500) }, 700, 900, measure);
-  assert.equal(huge.fontPx, 10);
+  assert.equal(huge.fontPx, MIN_BUBBLE_FONT);
   assert.equal(huge.overflow, true);
 });
 

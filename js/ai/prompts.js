@@ -6,6 +6,10 @@ const PARSE_ERROR = "AI javobini tushunib bo'lmadi";
 // describe a wordless picture up front and keep only a short no-writing clause at the end.
 const WORDLESS = 'Wordless illustration, pure visual storytelling.';
 const NO_WRITING = 'Pure artwork, no lettering, no signature, no watermark.';
+// The app draws the panel frame and all lettering itself: the model paints one picture only.
+const ONE_PICTURE = 'One single full-bleed illustration filling the whole frame edge to edge: no frames, no borders, no inset pictures, no split screen, no page layout, no text anywhere.';
+const SINGLE_FIGURE = 'Single figure, no duplicates, no twins, no reflection copies.';
+const ONLY_PROPS = 'Show only the props named in the scene, nothing extra in their hands.';
 const KINDS = new Set(['speech', 'thought', 'shout', 'narration', 'caption']);
 export const SHOTS = ['extreme-close-up', 'close-up', 'medium', 'wide', 'establishing', 'over-the-shoulder', 'low-angle', 'high-angle', 'dutch-angle'];
 const EMPHASIS = new Set(['low', 'normal', 'high']);
@@ -227,8 +231,13 @@ const SPEECH = /\b(?:says?|said|saying|shouts?|shouted|yells?|yelled|whispers?|w
 const QUOTED = /"[^"]*"|“[^”]*”|«[^»]*»|„[^“”]*[“”]|‘[^’]*’|(?<=^|[\s(])'[^']+'(?=$|[\s.,!?;:)])/g;
 const SCENE_MAX = 600;
 
+// A clause that talks about lettering ("a caption box says…", "SFX: BOOM", "sound effect lines")
+// makes the model paint a box with gibberish in it: the whole clause goes.
+const LETTERING = /[^.!?\n]*\b(?:captions?|sfx|sound[- ]effects?|onomatopoeia|speech[- ]bubbles?|speech[- ]balloons?|text[- ]box(?:es)?|lettering|subtitles?)\b[^.!?\n]*[.!?]?/gi;
+
 export function sanitizeScene(text) {
   return String(text ?? '')
+    .replace(LETTERING, '')
     .replace(SPEECH, '')
     .replace(QUOTED, '')
     .replace(/\s+([.,!?;:])/g, '$1')
@@ -258,10 +267,11 @@ const lookOf = (c) => sanitizeScene(characterLook(c)).replace(/[.\s]+$/, '');
 export function buildImagePrompt(panel, project) {
   const chars = (panel.characterIds ?? [])
     .map((id) => (project.characters ?? []).find((x) => x.id === id)).filter(Boolean);
-  const parts = [WORDLESS, `Comic book panel. Style: ${project.style}.`];
+  const parts = [WORDLESS, `Style: ${project.style}.`, ONE_PICTURE];
   if (chars.length) {
     const people = chars.length === 1 ? lookOf(chars[0]) : chars.map((c, i) => `(${i + 1}) ${lookOf(c)}`).join('; ');
     parts.push(`The image shows exactly ${peopleCount(chars.length)}: ${people}.`);
+    if (chars.length === 1) parts.push(SINGLE_FIGURE);
   }
   // panel.scene is the English visual description from the split step; dialogue is never used.
   const scene = withoutNames(sanitizeScene(panel.scene || panel.description || ''), project.characters).replace(/[.\s]+$/, '');
@@ -272,6 +282,7 @@ export function buildImagePrompt(panel, project) {
   if (shotPrompt(panel.shot)) parts.push(shotPrompt(panel.shot), DYNAMIC);
   parts.push('Leave clear empty space in the upper part of the frame.');
   if (chars.length) parts.push('Keep characters visually consistent.');
+  parts.push(ONLY_PROPS);
   parts.push(NO_WRITING);
   return parts.join(' ');
 }

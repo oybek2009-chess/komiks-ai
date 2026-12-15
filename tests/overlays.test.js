@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   bubbleShape, bubbleLayout, connectorLayout, clampSfx, placeSfx, sfxLayout, clampRotation,
-  SFX_COLORS, SFX_FONT, fadeBands, CAPTION_FILL, normalizeSfxList,
+  SFX_COLORS, SFX_FONT, CAPTION_FILL, normalizeSfxList,
 } from '../js/core/comicmath.js';
 
 const measure = (t, px) => t.length * px * 0.55;
@@ -110,21 +110,6 @@ test('normalizeSfxList drops junk and clamps', () => {
   assert.equal(out[0].rot, 12);
 });
 
-test('fadeBands: four inward gradients from the page colour', () => {
-  const bands = fadeBands({ x: 100, y: 200, w: 800, h: 400 }, '#ffffff');
-  assert.equal(bands.length, 4);
-  for (const b of bands) {
-    assert.equal(b.from, 'rgba(255,255,255,1)');
-    assert.equal(b.to, 'rgba(255,255,255,0)');
-    assert.ok(b.w > 0 && b.h > 0);
-  }
-  const left = bands[0];
-  assert.equal(left.x, 100);
-  assert.equal(left.y, 200);
-  assert.equal(left.h, 400);
-  assert.deepEqual(left.g, [100, 0, 100 + left.w, 0].map((v, i) => (i % 2 ? 200 : v)));
-  assert.equal(fadeBands({ x: 0, y: 0, w: 10, h: 10 }, '#000000')[0].from, 'rgba(0,0,0,1)');
-});
 
 test('dragIntent: mouse drags after 6px; touch scrolls on a quick move and drags after a 300ms hold', async () => {
   const { dragIntent, DRAG_SLOP, LONG_PRESS_MS } = await import('../js/core/comicmath.js');

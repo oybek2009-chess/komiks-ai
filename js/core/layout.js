@@ -290,7 +290,8 @@ function hash01(seed, str) {
 
 // Picks the dynamic variant that best fits the panels' direction (pure, deterministic):
 // the biggest slot goes to the high-emphasis panel, close-ups to tall or narrow slots,
-// establishing/wide shots to wide strips, and the previous page's layout is not repeated.
+// establishing/wide shots to wide strips, insets to panels with little or no dialogue,
+// and the previous page's layout is not repeated.
 export function assignTemplate(panels, variants, seed = 0, prev = null) {
   if (!panels?.length || !variants?.length) return null;
   const list = variants.filter((v) => v.slots.length === panels.length);
@@ -312,6 +313,11 @@ export function assignTemplate(panels, variants, seed = 0, prev = null) {
       if (CLOSE.has(shot) && tall) score += 3;
       if (WIDE.has(shot) && wide) score += 3;
       if (WIDE.has(shot) && tall) score -= 1;
+      // an inset is small: its lettering would be cramped, so it suits a quiet panel
+      if (s.inset) {
+        const chars = (panels[i]?.dialogue ?? []).reduce((k, d) => k + String(d?.text ?? '').length, 0);
+        score += chars ? -Math.min(30, 4 + chars / 10) : 1;
+      }
     });
     if (prevV) {
       if (v.id === prevV.id) score -= 100;

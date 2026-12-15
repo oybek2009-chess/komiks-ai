@@ -48,15 +48,14 @@ test('dynamic page: polygon clip with moveTo/lineTo, stroked borders', () => {
   assert.deepEqual(first.slice(1), z0.pts[0]);
 });
 
-test('frameless slot: no border, fade gradients; inset: white ring over dark outline; black page', () => {
+test('frameless slot: no border and no fade (clean polygon clip); inset: white ring over dark outline; black page', () => {
   const ctx = mockCtx();
   const four = [panel(), panel(), panel(), panel()];
   drawPage(ctx, { template: 'd4d', bg: 'black', panels: four }, { bitmaps: new Map(), measure });
   const n = names(ctx);
-  assert.equal(n.filter((x) => x === 'createLinearGradient').length, 4);
+  assert.equal(n.filter((x) => x === 'createLinearGradient').length, 0);
   assert.equal(n.filter((x) => x === 'stroke').length, 3); // 4 slots, 1 frameless
   assert.ok(ctx.calls.some((c) => c[0] === 'set:fillStyle' && c[1] === '#000000'));
-  assert.ok(ctx.calls.some((c) => c[0] === 'addColorStop' && c[2] === 'rgba(0,0,0,1)'));
 
   const ctx2 = mockCtx();
   drawPage(ctx2, { template: 'd4c', panels: four }, { bitmaps: new Map(), measure });

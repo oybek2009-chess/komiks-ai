@@ -70,3 +70,25 @@ test('parsePanels caps the count at panelCountTarget, and at 24 at most', () => 
   assert.equal(parsePanels(many(40), { characters: [], panelCountTarget: 100 }).length, 24);
   assert.equal(parsePanels(many(40), { characters: [] }).length, 24);
 });
+
+test('image prompt: never the caption, SFX or dialogue, nor words that make the model draw boxes', () => {
+  const project = { style: 'Manga', characters: [{ id: 'a', name: 'Mushuk', description: 'a black cat', visual: 'a black cat', visualSource: 'a black cat' }], locations: [] };
+  const panel = {
+    description: 'Mushuk sakraydi', characterIds: ['a'], shot: 'wide',
+    scene: 'The cat leaps from the roof. A caption box at the bottom says the hunt is over. SFX: SHVVV! He shouts: "Here I come!" Sound effect lines around him.',
+    dialogue: [{ kind: 'caption', text: 'Ov tugadi.' }, { kind: 'speech', text: 'Yana o\'sha tun' }],
+    sfx: [{ text: 'TOPTOPTOP' }],
+  };
+  const pr = buildImagePrompt(panel, project);
+  assert.doesNotMatch(pr, /caption|sfx|sound effect|SHVVV|TOPTOP|Ov tugadi|o'sha tun|Here I come|speech bubble/i);
+  assert.match(pr, /leaps from the roof/);
+  assert.match(pr, /single full-bleed illustration/i);
+  assert.match(pr, /no frames, no borders, no inset pictures/i);
+  assert.match(pr, /no page layout/i);
+  assert.match(pr, /single figure, no duplicates, no twins, no reflection copies/i);
+  assert.match(pr, /only the props named in the scene/i);
+  assert.match(pr, /no lettering, no signature, no watermark\.$/);
+  const two = buildImagePrompt({ ...panel, characterIds: ['a', 'b'] }, { ...project, characters: [...project.characters, { id: 'b', name: 'Bo\'ri', description: 'a grey wolf' }] });
+  assert.doesNotMatch(two, /single figure/);
+  assert.match(two, /\(1\) a black cat; \(2\) a grey wolf/); // two looks stay separate
+});

@@ -7,6 +7,9 @@ export const INK = '#1d1d28';
 export const STROKE = 4;
 export const MIN_W = 0.12;
 export const MIN_H = 0.08;
+// Smallest bubble/caption lettering in page px (about 10px on screen at a 620px-wide page,
+// 13px at 800px); panelfit.js grows a bubble until its text fits at this size.
+export const MIN_BUBBLE_FONT = 26;
 
 export const clamp01 = (v) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
 
@@ -197,7 +200,7 @@ export function bubbleLayout(d, panelW, panelH, measure, { upper = false } = {})
   const { shapes, text } = bubbleShape(d.kind, w, h, d.tail ? { tail: d.tail } : {});
   const font = bubbleFont(d.kind);
   const raw = String(d.text ?? '');
-  const fit = fitText(upper ? raw.toUpperCase() : raw, { w: text.w, h: text.h }, (t, px) => measure(t, px, font));
+  const fit = fitText(upper ? raw.toUpperCase() : raw, { w: text.w, h: text.h }, (t, px) => measure(t, px, font), { min: Number.isFinite(d.minPx) ? Math.min(MIN_BUBBLE_FONT, d.minPx) : MIN_BUBBLE_FONT });
   const lh = fit.fontPx * 1.2;
   const top = text.y + (text.h - fit.lines.length * lh) / 2;
   const lines = fit.lines.map((t, i) => ({ text: t, x: text.x + text.w / 2, y: top + (i + 0.5) * lh }));
@@ -257,6 +260,7 @@ export function clampSfx(s) {
     rot: clampRotation(s.rot),
     skew: clampRotation(s.skew, 10),
     color: SFX_COLORS.includes(s.color) ? s.color : SFX_COLORS[0],
+    ...(s.manual === true ? { manual: true } : {}), // placed by the user: auto-layout leaves it
   };
 }
 
@@ -292,33 +296,30 @@ export function placeSfx(dialogue, text, seed = 0) {
   return clampSfx({ text, x, y, w, h, rot: Math.round(rot), skew: Math.round(skew), color });
 }
 
+// Font size at which an SFX word, rotated then skewed (and outlined), fits its w x h box
+// entirely, so a long word shrinks instead of spilling out. unit: text width per px of font.
+export function sfxFontFit(unit, w, h, rot = 0, skew = 0) {
+  const a = (Math.abs(Number(rot) || 0) * Math.PI) / 180;
+  const sk = Math.abs(Math.tan(((Number(skew) || 0) * Math.PI) / 180));
+  const th = 0.9 + 0.14;          // cap height plus the outline, per px of font
+  const tw = unit + 0.14 + th * sk; // text plus outline plus the shear of its height
+  const W = tw * Math.cos(a) + th * Math.sin(a);
+  const H = tw * Math.sin(a) + th * Math.cos(a);
+  return Math.max(8, Math.min((0.94 * w) / W, (0.94 * h) / H, h * 0.85));
+}
+
 // Canvas/SVG layout of one SFX in panel pixels; the text is centred at (cx, cy) and transformed
 // by rotate(rot) then skewX(skew).
 export function sfxLayout(s, panelW, panelH, measure) {
   const w = s.w * panelW, h = s.h * panelH;
   const font = { fontStyle: 'normal', fontWeight: SFX_WEIGHT, fontFamily: SFX_FONT };
   const unit = Math.max(1e-6, measure(s.text, 100, font) / 100);
-  const fontPx = Math.max(8, Math.min(h * 0.85, (w * 0.9) / unit));
+  const fontPx = sfxFontFit(unit, w, h, s.rot, s.skew);
   return {
     text: s.text, cx: s.x * panelW + w / 2, cy: s.y * panelH + h / 2, x: s.x * panelW, y: s.y * panelH, w, h,
     rot: s.rot, skew: s.skew, fontPx, font: SFX_FONT, weight: SFX_WEIGHT,
     fill: s.color, outline: INK, lineWidth: Math.max(4, fontPx * 0.14),
   };
-}
-
-// Frameless panels fade into the page: four inward gradient bands along the bounding box.
-export function fadeBands(box, bg) {
-  const hex = String(bg).replace('#', '');
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) || 0);
-  const from = `rgba(${r},${g},${b},1)`, to = `rgba(${r},${g},${b},0)`;
-  const fx = Math.round(box.w * 0.08), fy = Math.round(box.h * 0.08);
-  const { x, y, w, h } = box;
-  return [
-    { x, y, w: fx, h, g: [x, y, x + fx, y], from, to },
-    { x: x + w - fx, y, w: fx, h, g: [x + w, y, x + w - fx, y], from, to },
-    { x, y, w, h: fy, g: [x, y, x, y + fy], from, to },
-    { x, y: y + h - fy, w, h: fy, g: [x, y + h, x, y + h - fy], from, to },
-  ];
 }
 
 // Steps a generation run goes through (matches generate.js): the script is written only by a

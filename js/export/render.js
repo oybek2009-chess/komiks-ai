@@ -1,8 +1,9 @@
 import { PAGE, pageSlots, pageBackground } from '../core/layout.js';
 import {
   FONT_FAMILY, BUBBLE_FONT_WEIGHT, INK, STROKE, coverRect, bubbleLayout, connectorLayout, linkedPairs,
-  sfxLayout, normalizeSfxList, fadeBands,
+  sfxLayout, normalizeSfxList,
 } from '../core/comicmath.js';
+import { fitPageOverlays } from '../core/panelfit.js';
 
 export const PANEL_FILL = '#e4e1d6';
 export const BORDER = 6;
@@ -122,8 +123,10 @@ export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText
   ctx.fillRect(0, 0, PAGE.width, PAGE.height);
   const slots = pageSlots(page.template);
   const order = slots.map((s, i) => i).filter((i) => i < page.panels.length).sort((a, b) => slots[a].z - slots[b].z);
+  // lettering fitted to each panel's polygon exactly like the comic screen (panelfit.js)
+  const fitted = fitPageOverlays(page.panels.slice(0, slots.length), slots, measure, { upper });
   for (const i of order) {
-    const panel = page.panels[i];
+    const panel = { ...page.panels[i], ...fitted[i] };
     const s = slots[i];
     const r = s.box;
     const bmp = panel.imageId ? bitmaps.get(panel.imageId) ?? null : null;
@@ -146,16 +149,7 @@ export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText
     ctx.save();
     polyPath(ctx, s.pts);
     ctx.clip();
-    drawImage(ctx, bmp, r);
-    if (s.frameless) {
-      for (const b of fadeBands(r, bg)) {
-        const g = ctx.createLinearGradient(...b.g);
-        g.addColorStop(0, b.from);
-        g.addColorStop(1, b.to);
-        ctx.fillStyle = g;
-        ctx.fillRect(b.x, b.y, b.w, b.h);
-      }
-    }
+    drawImage(ctx, bmp, r); // frameless panels: a clean borderless polygon clip, no fade
     ctx.restore();
     if (!s.frameless) {
       ctx.lineJoin = 'miter';

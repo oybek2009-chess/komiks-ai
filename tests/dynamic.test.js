@@ -212,3 +212,17 @@ test('assignTemplate across pages: consecutive pages differ and kinds alternate'
     assert.ok(kinds.includes('angled') && kinds.includes('straight'), `${n}: ${kinds}`);
   }
 });
+
+test('assignTemplate: inset slots go to panels with no or short dialogue', () => {
+  const talk = (n) => [{ text: 'x'.repeat(n) }];
+  for (const n of [4, 5]) {
+    for (let talker = 0; talker < n; talker++) {
+      for (let seed = 0; seed < 12; seed++) {
+        const panels = Array.from({ length: n }, (_, i) => ({ shot: 'medium', emphasis: 'normal', dialogue: i === talker ? talk(160) : [] }));
+        const id = assignTemplate(panels, dynamicVariants(n), seed);
+        const slots = pageSlots(id);
+        assert.equal(!!slots[talker].inset, false, `${id}: talky panel ${talker} in an inset`);
+      }
+    }
+  }
+});

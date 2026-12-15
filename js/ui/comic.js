@@ -1,6 +1,7 @@
 import { PAGE, pageSlots, pageBackground, isDynamic, dynamicVariants, assignTemplate, DYNAMIC_COUNTS, interiorAnchor } from '../core/layout.js';
-import { confirmPlan, runActions, templateOptions, runSteps, stageLabel, fadeBands, normalizeSfxList, INK } from '../core/comicmath.js';
-import { BORDER, INSET_OUTLINE, INSET_RING } from '../export/render.js';
+import { confirmPlan, runActions, templateOptions, runSteps, stageLabel, normalizeSfxList, INK } from '../core/comicmath.js';
+import { BORDER, INSET_OUTLINE, INSET_RING, measureText } from '../export/render.js';
+import { fitPageOverlays, slotLimits, fitBubbleBox, fitSfx } from '../core/panelfit.js';
 import { generateComic } from '../core/generate.js';
 import { PROVIDERS } from '../ai/providers/index.js';
 import { getImage, saveImage, saveProject, imageURL, sweepOrphanImagesSoon } from '../store/db.js';
@@ -107,17 +108,7 @@ export async function render(container, ctx) {
       return svg;
     }
 
-    // Frameless panels fade into the page with the same four bands render.js paints.
-    function fadeEl(box, bg) {
-      const dirs = ['to right', 'to left', 'to bottom', 'to top'];
-      const layers = fadeBands(box, bg).map((b, i) => `linear-gradient(${dirs[i]}, ${b.from}, ${b.to}) `
-        + `${pct(b.x - box.x, box.w)} ${pct(b.y - box.y, box.h)} / ${pct(b.w, box.w)} ${pct(b.h, box.h)} no-repeat`);
-      const fade = el('div', { className: 'pfade' });
-      fade.style.background = layers.reverse().join(', '); // CSS paints the first layer on top
-      return fade;
-    }
-
-    function panelEl(page, panel, slot, index, caps) {
+    function panelEl(page, panel, slot, index, caps, limits) {
       const rect = slot.box;
       const poly = !slot.rect;
       const sfx = normalizeSfxList(panel.sfx);
@@ -142,7 +133,6 @@ export async function render(container, ctx) {
           ? reviewText(panel, index)
           : el('div', { className: `empty${panel.status === 'error' ? ' error' : ''}`, textContent: panel.status === 'error' ? (panel.error || 'Xatolik') : `Kadr ${index + 1}` }));
       }
-      if (slot.frameless) host.append(fadeEl(rect, pageBackground(page)));
       if (poly && !slot.frameless) p.append(borderSvg(slot));
       const badge = panel.provider ? el('span', { className: 'badge', textContent: panel.provider }) : null;
       if (badge && !poly) p.append(badge);
@@ -152,10 +142,11 @@ export async function render(container, ctx) {
         const talk = poly ? p : el('div', { className: 'ptalk' });
         if (!poly) p.append(talk);
         const redraw = mountConnectors(talk, panel, rect);
-        for (const d of panel.dialogue ?? []) mountBubble(talk, d, rect, { isLocked: locked, onChange: () => save(), onMove: redraw, upper: caps });
+        const constrain = (d) => fitBubbleBox(d, rect, limits.region, measureText, { upper: caps });
+        for (const d of panel.dialogue ?? []) mountBubble(talk, d, rect, { isLocked: locked, onChange: () => save(), onMove: redraw, upper: caps, constrain });
         if (sfx.length) {
           panel.sfx = sfx;
-          for (const s of sfx) mountSfx(p, s, rect, { isLocked: locked, onChange: () => save() });
+          for (const s of sfx) mountSfx(p, s, rect, { isLocked: locked, onChange: () => save(), constrain: (v) => fitSfx(v, rect, limits.sfxRegion) });
         }
       }
       const pbar = el('div', { className: 'pbar' },
@@ -187,7 +178,20 @@ export async function render(container, ctx) {
       const slots = pageSlots(page.template);
       const sheet = el('div', { className: 'page' });
       sheet.style.background = pageBackground(page);
-      page.panels.forEach((panel, i) => { if (slots[i]) sheet.append(panelEl(page, panel, slots[i], i, caps)); });
+      // touch: a first tap on a panel shows its tools (hover does this on desktop)
+      sheet.addEventListener('pointerdown', (e) => {
+        if (e.pointerType !== 'touch') return;
+        const hit = e.target.closest('.panel');
+        for (const p of pagesBox.querySelectorAll('.panel.tools')) if (p !== hit) p.classList.remove('tools');
+        hit?.classList.add('tools');
+      });
+      // lettering fitted to each panel's polygon exactly as render.js draws it (panelfit.js)
+      const fitted = fitPageOverlays(page.panels.slice(0, slots.length), slots, measureText, { upper: caps });
+      page.panels.forEach((panel, i) => {
+        if (!slots[i]) return;
+        if (!reviewing) Object.assign(panel, fitted[i]);
+        sheet.append(panelEl(page, panel, slots[i], i, caps, slotLimits(slots, i)));
+      });
       const dyn = DYNAMIC_COUNTS.includes(page.panels.length);
       const current = isDynamic(page.template) ? 'dyn' : page.template;
       const options = templateOptions(page.panels.length, page.template).map((t) => [t, String(t)]);

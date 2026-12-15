@@ -77,6 +77,9 @@
 .screen-comic .status { color: var(--danger); font: 600 .8rem/1.4 var(--mono); text-transform: uppercase; text-align: center; margin: 0 0 12px; }
 .stage-bg { padding: 24px 16px; border: 1px solid var(--line); }
 .pages { display: grid; gap: 36px; justify-items: center; }
+/* the sticky action bar never hides the last page or a focused panel control */
+body.has-actionbar .pages { padding-bottom: 88px; }
+html:has(body.has-actionbar) { scroll-padding-bottom: 104px; }
 .pages > .empty-state { padding: 48px 16px; width: 100%; }
 .page-wrap { width: 100%; max-width: 720px; }
 .page-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; }
@@ -104,7 +107,11 @@
 .pbar .icon-btn .icon { width: 17px; height: 17px; }
 .panel:hover .pbar, .panel:focus-within .pbar,
 .panel:hover .badge, .panel:focus-within .badge { opacity: 1; }
-@media (hover: none) { .panel .pbar, .panel .badge { opacity: 1; } }
+/* touch: the tools appear on the first tap of a panel (comic.js sets .tools), not over the art */
+@media (hover: none) {
+  .panel .pbar, .panel .badge { visibility: hidden; }
+  .panel.tools .pbar, .panel.tools .badge { visibility: visible; opacity: 1; }
+}
 .bubble { position: absolute; z-index: 2; cursor: move; touch-action: none; user-select: none; }
 .bubble-handle {
   position: absolute; right: -4px; bottom: -4px; width: 12px; height: 12px;
@@ -260,7 +267,7 @@ textarea.is-generating::placeholder { color: var(--accent); opacity: 1; animatio
 /* Legacy rect panels: bubbles are clipped to the frame like the export; SFX may stick out. */
 .ptalk { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .ptalk .bubble { pointer-events: auto; }
-.pfade, .pborder, .connectors { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.pborder, .connectors { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .pborder, .connectors { overflow: visible; }
 .connectors { z-index: 1; }
 .sfx { position: absolute; z-index: 3; cursor: move; touch-action: none; user-select: none; }
