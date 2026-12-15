@@ -50,7 +50,8 @@ export function createChain({ providers, order, settings, confirmPaid, onSwitch 
       }
     }
     const src = last ?? lastError;
-    const out = new ProviderError('Hech bir xizmat ishlamadi', { provider: src?.provider ?? '', kind: src?.kind ?? 'server', retryAfter: src?.retryAfter ?? null });
+    // every free route out of quota: say so plainly
+    const out = new ProviderError(src?.kind === 'quota' ? 'Bepul limit tugadi' : 'Hech bir xizmat ishlamadi', { provider: src?.provider ?? '', kind: src?.kind ?? 'server', retryAfter: src?.retryAfter ?? null });
     if (src) out.cause = src;
     throw out;
   }

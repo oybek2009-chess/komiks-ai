@@ -13,7 +13,8 @@ const BLOCKED_RE = /safety|blocked|block_reason|content[_ ]policy|moderation|pro
 export function classifyHttp(provider, status, bodyText = '', headers) {
   const text = String(bodyText || '');
   let kind = 'server';
-  if (status === 429) kind = 'quota';
+  // 402: a spent balance (Pollinations), directly or as the upstream status the worker passes on
+  if (status === 429 || status === 402 || (status >= 500 && /"status"\s*:\s*402\b/.test(text))) kind = 'quota';
   else if (status === 401 || status === 403) kind = 'auth';
   else if (status === 413) kind = 'toolarge';
   else if (status === 400) kind = BLOCKED_RE.test(text) ? 'blocked' : 'badrequest';

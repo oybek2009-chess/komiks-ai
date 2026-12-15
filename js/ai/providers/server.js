@@ -26,22 +26,28 @@ async function gemini(settings, kind, payload, signal) {
   } catch (err) {
     if (err instanceof ProviderError) {
       if (/no_key/.test(err.message)) err.kind = 'auth';
-      // The worker's own limiter applies to the Pollinations route too: don't retry there.
-      if (err.kind === 'quota' && /rate_limited/.test(err.message)) err.rateLimited = true;
     }
     throw err;
   }
 }
 
-// Runs the Gemini route, then the Pollinations route on a recoverable failure.
-async function withFallback(primary, secondary) {
-  try {
-    return await primary();
-  } catch (err) {
-    if (!(err instanceof ProviderError) || err.rateLimited || !FALLBACK_KINDS.has(err.kind)) throw err;
-    // the proxy refused the body size: the fallback route drops the reference images
-    if (err.kind === 'toolarge') console.warn('Komiks server: request too large (413), using the route without references');
-    return secondary();
+// The worker's own limiter answers 429 {"error":"rate_limited"} on every route: never retry there.
+function markRateLimited(err) {
+  if (err instanceof ProviderError && err.kind === 'quota' && /rate_limited/.test(err.message)) err.rateLimited = true;
+  return err;
+}
+
+// Runs the routes in order, moving on after a recoverable failure (quota, unavailable, server...).
+async function withFallback(...routes) {
+  for (let i = 0; ; i++) {
+    try {
+      return await routes[i]();
+    } catch (err) {
+      markRateLimited(err);
+      if (i === routes.length - 1 || !(err instanceof ProviderError) || err.rateLimited || !FALLBACK_KINDS.has(err.kind)) throw err;
+      // the proxy refused the body size: the fallback routes drop the reference images
+      if (err.kind === 'toolarge') console.warn('Komiks server: request too large (413), using the route without references');
+    }
   }
 }
 
@@ -68,8 +74,26 @@ export default {
   },
 
   async generateImage(prompt, { settings, refs = [], rect, seed, signal } = {}) {
+    const cfBody = () => {
+      const { width, height } = imageSizeFor(rect, 'pollinations');
+      const body = { prompt, width, height };
+      if (seed != null) body.seed = seed;
+      return body;
+    };
     return withFallback(
       async () => parseImage(await gemini(settings, 'image', await buildImageBody(prompt, refs, rect), signal), ID),
+      // free Cloudflare Workers AI (square 1024 image; the app crops it to the panel with coverRect)
+      async () => {
+        try {
+          const blob = await readImage(await post(settings, '/cf/image', cfBody(), signal), ID);
+          if (!blob.size) throw blocked(ID, 'empty image');
+          return blob;
+        } catch (err) {
+          // 501: the worker has no AI binding yet
+          if (err instanceof ProviderError && /unavailable/.test(err.message)) err.kind = 'server';
+          throw err;
+        }
+      },
       async () => {
         const { width, height } = imageSizeFor(rect, 'pollinations');
         const body = { prompt, width, height, model: model(settings, 'pollinations', 'image') };

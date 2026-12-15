@@ -291,7 +291,31 @@ async function pollImage(body, env, cors) {
   return imageResponse(await upstream.arrayBuffer(), type, cors);
 }
 
+// Cloudflare Workers AI (free daily allocation): FLUX.1 schnell, 1024x1024 JPEG; the app crops it
+// to the panel. Size is not a model input. Any AI error (e.g. 4006 daily free allocation used up)
+// is reported as quota so the app moves on to the next route.
+const CF_IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell';
+const CF_MAX_PROMPT = 2048;
+async function cfImage(body, env, cors) {
+  if (!env?.AI || typeof env.AI.run !== 'function') return json({ error: 'unavailable' }, 501, cors);
+  const { prompt, seed } = body;
+  if (typeof prompt !== 'string' || !prompt.trim()) return json({ error: 'prompt' }, 400, cors);
+  const input = { prompt: prompt.slice(0, CF_MAX_PROMPT), steps: 4 };
+  if (seed != null && seed !== '' && Number.isFinite(Number(seed))) input.seed = Math.trunc(Number(seed));
+  let out;
+  try {
+    out = await env.AI.run(CF_IMAGE_MODEL, input);
+  } catch {
+    return json({ error: 'quota' }, 429, cors);
+  }
+  if (typeof out?.image !== 'string' || !out.image) return json({ error: 'upstream' }, 502, cors);
+  let bytes;
+  try { bytes = Uint8Array.from(atob(out.image), (c) => c.charCodeAt(0)); } catch { return json({ error: 'upstream' }, 502, cors); }
+  return imageResponse(bytes, 'image/jpeg', cors);
+}
+
 const ROUTES = {
+  '/cf/image': cfImage,
   '/gemini/generate': gemini,
   '/pollinations/text': pollText,
   '/pollinations/image': pollImage,

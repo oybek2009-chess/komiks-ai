@@ -404,3 +404,58 @@ test('token image: only allow-listed models reach the generations endpoint', asy
     assert.equal(JSON.parse(calls[0].init.body).model, sent, model);
   }
 });
+
+// ---- Workers AI image route (/cf/image)
+const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+const aiEnv = (run) => ({ ...env, AI: { run: async (...a) => { aiEnv.calls.push(a); return run(...a); } } });
+aiEnv.calls = [];
+
+test('cf image: FLUX schnell with 4 steps and the seed, base64 decoded to image/jpeg, size ignored', async () => {
+  aiEnv.calls = [];
+  mock(() => { throw new Error('no fetch'); });
+  const e = aiEnv(async () => ({ image: Buffer.from(JPEG).toString('base64') }));
+  const res = await postEnv(e, '/cf/image', { prompt: 'a cat', width: 640, height: 480, seed: 7.9, extra: 'x' });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'image/jpeg');
+  assert.equal(res.headers.get('access-control-allow-origin'), ORIGIN);
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()), JPEG);
+  assert.deepEqual(aiEnv.calls[0], ['@cf/black-forest-labs/flux-1-schnell', { prompt: 'a cat', steps: 4, seed: 7 }]);
+  assert.equal(calls.length, 0);
+});
+
+test('cf image: prompt clamped to 2048 chars; no or bad seed is left out; bad prompt is 400', async () => {
+  aiEnv.calls = [];
+  const e = aiEnv(async () => ({ image: Buffer.from(JPEG).toString('base64') }));
+  await postEnv(e, '/cf/image', { prompt: 'x'.repeat(3000), seed: 'abc' });
+  assert.equal(aiEnv.calls[0][1].prompt.length, 2048);
+  assert.equal('seed' in aiEnv.calls[0][1], false);
+  const bad = await postEnv(e, '/cf/image', { prompt: '  ' });
+  assert.equal(bad.status, 400);
+  assert.deepEqual(await bad.json(), { error: 'prompt' });
+  assert.equal(aiEnv.calls.length, 1);
+});
+
+test('cf image: an AI error (daily free allocation) is 429 quota; a missing image is 502 upstream', async () => {
+  const quota = await postEnv(aiEnv(async () => { throw new Error('4006: you have used up your daily free allocation of 10,000 neurons'); }), '/cf/image', { prompt: 'p' });
+  assert.equal(quota.status, 429);
+  assert.deepEqual(await quota.json(), { error: 'quota' });
+  const empty = await postEnv(aiEnv(async () => ({})), '/cf/image', { prompt: 'p' });
+  assert.equal(empty.status, 502);
+  assert.deepEqual(await empty.json(), { error: 'upstream' });
+});
+
+test('cf image: without the AI binding the route answers 501 unavailable', async () => {
+  const res = await postEnv(env, '/cf/image', { prompt: 'p' });
+  assert.equal(res.status, 501);
+  assert.deepEqual(await res.json(), { error: 'unavailable' });
+});
+
+test('cf image: same origin and method protections as the other routes', async () => {
+  const e = aiEnv(async () => ({ image: Buffer.from(JPEG).toString('base64') }));
+  const evil = await worker.fetch(new Request('https://w.example/cf/image', { method: 'POST', headers: { Origin: 'https://evil.example' }, body: '{"prompt":"p"}' }), e);
+  assert.equal(evil.status, 403);
+  const noOrigin = await worker.fetch(new Request('https://w.example/cf/image', { method: 'POST', body: '{"prompt":"p"}' }), e);
+  assert.equal(noOrigin.status, 403);
+  const get = await worker.fetch(new Request('https://w.example/cf/image', { headers: { Origin: ORIGIN } }), e);
+  assert.equal(get.status, 405);
+});

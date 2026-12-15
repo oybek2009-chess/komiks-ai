@@ -85,24 +85,60 @@ test('image: gemini route succeeds with refs and aspectRatio', async () => {
   assert.ok(sent.body.generationConfig.imageConfig.aspectRatio);
 });
 
-test('image: gemini 429 falls back to pollinations image route with size and seed', async () => {
-  mock((url) => (url.endsWith('/gemini/generate')
-    ? json({ error: 'x' }, 429)
-    : new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/jpeg' } })));
+const jpeg = () => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+
+test('image: gemini 429 falls back to the free Workers AI route with prompt and seed', async () => {
+  mock((url) => (url.endsWith('/gemini/generate') ? json({ error: 'x' }, 429) : jpeg()));
   const blob = await server.generateImage('draw', { settings, rect, seed: 42 });
   assert.equal(blob.size, 3);
-  assert.equal(calls[1].url, 'https://proxy.example/pollinations/image');
-  const sent = JSON.parse(calls[1].init.body);
+  assert.deepEqual(calls.map((c) => c.url), ['https://proxy.example/gemini/generate', 'https://proxy.example/cf/image']);
+  const cf = JSON.parse(calls[1].init.body);
+  assert.equal(cf.prompt, 'draw');
+  assert.equal(cf.seed, 42);
+  assert.ok(cf.width > 0 && cf.height > 0);
+});
+
+for (const [why, res] of [
+  ['quota 429', () => json({ error: 'quota' }, 429)],
+  ['unavailable 501', () => json({ error: 'unavailable' }, 501)],
+  ['server 502', () => json({ error: 'upstream' }, 502)],
+  ['402', () => json({ error: 'payment' }, 402)],
+]) {
+  test(`image: Workers AI ${why} falls through to the pollinations route`, async () => {
+    mock((url) => (url.endsWith('/gemini/generate') ? json({ error: 'x' }, 429) : url.endsWith('/cf/image') ? res() : jpeg()));
+    const blob = await server.generateImage('draw', { settings, rect, seed: 42 });
+    assert.equal(blob.size, 3);
+    assert.deepEqual(calls.map((c) => c.url.split('/').slice(-2).join('/')), ['gemini/generate', 'cf/image', 'pollinations/image']);
+  });
+}
+
+test('image: the worker rate limit on the Workers AI route is terminal', async () => {
+  mock((url) => (url.endsWith('/gemini/generate') ? json({ error: 'x' }, 429) : json({ error: 'rate_limited' }, 429)));
+  await assert.rejects(server.generateImage('draw', { settings, rect }), (e) => e.kind === 'quota');
+  assert.equal(calls.length, 2);
+});
+
+test('image: pollinations 402 (spent balance, passed on as an upstream status) is quota', async () => {
+  mock((url) => (url.endsWith('/pollinations/image') ? json({ error: 'upstream', status: 402, detail: 'Payment Required' }, 502) : json({ error: 'quota' }, 429)));
+  await assert.rejects(server.generateImage('draw', { settings, rect }), (e) => e.kind === 'quota');
+});
+
+test('image: gemini and Workers AI failing fall back to the pollinations route with size and seed', async () => {
+  mock((url) => (url.endsWith('/pollinations/image') ? jpeg() : json({ error: 'x' }, 429)));
+  const blob = await server.generateImage('draw', { settings, rect, seed: 42 });
+  assert.equal(blob.size, 3);
+  assert.equal(calls[2].url, 'https://proxy.example/pollinations/image');
+  const sent = JSON.parse(calls[2].init.body);
   assert.equal(sent.prompt, 'draw');
   assert.equal(sent.seed, 42);
   assert.equal(sent.model, 'pi');
   assert.ok(sent.width > 0 && sent.height > 0);
 });
 
-test('image: both routes failing throws', async () => {
+test('image: all three routes failing throws', async () => {
   mock(() => json({ error: 'x' }, 502));
   await assert.rejects(server.generateImage('draw', { settings, rect }), ProviderError);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 });
 
 test('the app never sends an API key to the proxy', async () => {
@@ -140,7 +176,7 @@ test('default pollinations models are vendor-prefixed and sent as-is in the JSON
   assert.equal(JSON.parse(calls[1].init.body).model, 'openai/gpt-5.4-nano');
 });
 
-test('image: a 413 from the gemini route (ref too large) still falls back to pollinations, with a warning', async () => {
+test('image: a 413 from the gemini route (ref too large) still falls back to the reference-free routes, with a warning', async () => {
   mock((url) => (url.endsWith('/gemini/generate')
     ? json({ error: 'too_large' }, 413)
     : new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/jpeg' } })));
@@ -151,7 +187,7 @@ test('image: a 413 from the gemini route (ref too large) still falls back to pol
     const blob = await server.generateImage('draw', { settings, rect, refs: [new Blob(['r'], { type: 'image/png' })] });
     assert.equal(blob.size, 3);
   } finally { console.warn = warn; }
-  assert.equal(calls[1].url, 'https://proxy.example/pollinations/image');
+  assert.equal(calls[1].url, 'https://proxy.example/cf/image');
   assert.equal(warned.length, 1);
   assert.match(warned[0], /413|too large/i);
 });

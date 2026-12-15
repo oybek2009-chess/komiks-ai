@@ -6,3 +6,7 @@ compatibility_date = "2026-12-01"
 ALLOWED_ORIGINS = "https://oybek2009-chess.github.io,http://localhost:5173,http://127.0.0.1:5173"
 
 # Secret (not stored here): npx wrangler@4 secret put GEMINI_API_KEY
+
+# Workers AI: free image route POST /cf/image (FLUX.1 schnell, ~10k neurons a day)
+[ai]
+binding = "AI"

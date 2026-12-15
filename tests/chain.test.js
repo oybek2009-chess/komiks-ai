@@ -169,3 +169,16 @@ test('allExhausted: false while any configured provider is left, true once all a
   await assert.rejects(chain.run('image', async (p) => { throw err(p.id, 'auth'); }));
   assert.equal(chain.allExhausted(), true); // unconfigured openai does not count
 });
+
+test('classifyHttp: a spent balance (402, also as an upstream status in a 502) is quota', () => {
+  assert.equal(classifyHttp('p', 402, 'Payment Required').kind, 'quota');
+  assert.equal(classifyHttp('server', 502, '{"error":"upstream","status":402,"detail":"x"}').kind, 'quota');
+  assert.equal(classifyHttp('server', 502, '{"error":"upstream","status":500}').kind, 'server');
+});
+
+test('every provider out of quota: the run says the free limit is used up', async () => {
+  const { createChain } = await import('../js/ai/chain.js');
+  const quota = (id) => ({ id, name: id, paid: false, isConfigured: () => true, generateText: async () => { throw new ProviderError('x', { provider: id, kind: 'quota', retryAfter: 0 }); } });
+  const chain = createChain({ providers: [quota('server'), quota('pollinations')], order: ['server', 'pollinations'], settings: {}, sleep: async () => {} });
+  await assert.rejects(chain.run('text', async (p) => p.generateText()), (e) => e.kind === 'quota' && e.message === 'Bepul limit tugadi');
+});
