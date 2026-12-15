@@ -1,6 +1,6 @@
 import { PAGE, pageSlots, pageBackground } from '../core/layout.js';
 import {
-  FONT_FAMILY, BUBBLE_FONT_WEIGHT, INK, STROKE, DEFAULT_BUBBLE_STYLE, coverRect, bubbleLayout, connectorLayout, linkedPairs,
+  FONT_FAMILY, BUBBLE_FONT_WEIGHT, INK, STROKE, DEFAULT_BUBBLE_STYLE, frameRect, bubbleLayout, connectorLayout, linkedPairs,
   sfxLayout, normalizeSfxList,
 } from '../core/comicmath.js';
 import { fitPageOverlays } from '../core/panelfit.js';
@@ -112,9 +112,10 @@ function drawSfxList(ctx, panel, box, measure, look) {
   ctx.restore();
 }
 
-function drawImage(ctx, bmp, r) {
+// The panel's saved frame (or its auto frame) picks the source rect, exactly like the screen.
+function drawImage(ctx, bmp, r, panel) {
   if (bmp) {
-    const c = coverRect(bmp.width, bmp.height, r.w, r.h);
+    const c = frameRect(bmp.width, bmp.height, r.w, r.h, panel?.frame, panel?.shot);
     ctx.drawImage(bmp, c.sx, c.sy, c.sw, c.sh, r.x, r.y, r.w, r.h);
   } else {
     ctx.fillStyle = PANEL_FILL;
@@ -146,7 +147,7 @@ export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText
       ctx.beginPath();
       if (round) ctx.roundRect(r.x, r.y, r.w, r.h, look.panelRadius); else ctx.rect(r.x, r.y, r.w, r.h);
       ctx.clip();
-      drawImage(ctx, bmp, r);
+      drawImage(ctx, bmp, r, panel);
       ctx.translate(r.x, r.y);
       drawDialogue(ctx, panel, r, measure, upper, look.bubble);
       ctx.restore();
@@ -165,7 +166,7 @@ export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText
     ctx.save();
     polyPath(ctx, s.pts);
     ctx.clip();
-    drawImage(ctx, bmp, r); // frameless panels: a clean borderless polygon clip, no fade
+    drawImage(ctx, bmp, r, panel); // frameless panels: a clean borderless polygon clip, no fade
     ctx.restore();
     if (!s.frameless && look.border > 0) {
       ctx.lineJoin = 'miter';

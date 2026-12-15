@@ -22,10 +22,19 @@ export function validateImageFile(file) {
   return null;
 }
 
+export const MAX_PANEL_COUNT = 180; // 30 pages x 6 panels
 export function clampPanelCount(v) {
   const n = Math.round(Number(v));
   if (!Number.isFinite(n)) return 8;
-  return Math.min(24, Math.max(1, n));
+  return Math.min(MAX_PANEL_COUNT, Math.max(1, n));
+}
+
+// Pages the user asks for: the comic is at least 10 pages long, at most 30.
+export const PAGE_LIMITS = Object.freeze([10, 30]);
+export function clampPageCount(v) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return PAGE_LIMITS[0];
+  return Math.min(PAGE_LIMITS[1], Math.max(PAGE_LIMITS[0], n));
 }
 
 // Pure project mutators (used inside db.updateProject). Return false when nothing changed.

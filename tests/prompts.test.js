@@ -63,12 +63,12 @@ function assertWordless(pr) {
   assert.doesNotMatch(pr, /speech bubbles|captions/i);
 }
 
-test('parsePanels caps the count at panelCountTarget, and at 24 at most', () => {
+test('parsePanels caps the count at panelCountTarget, and at 180 at most', () => {
   const many = (n) => JSON.stringify({ panels: Array.from({ length: n }, (_, i) => ({ description: `s${i}` })) });
   assert.equal(parsePanels(many(12), { characters: [], panelCountTarget: 8 }).length, 8);
   assert.equal(parsePanels(many(5), { characters: [], panelCountTarget: 8 }).length, 5);
-  assert.equal(parsePanels(many(40), { characters: [], panelCountTarget: 100 }).length, 24);
-  assert.equal(parsePanels(many(40), { characters: [] }).length, 24);
+  assert.equal(parsePanels(many(40), { characters: [], panelCountTarget: 100 }).length, 40);
+  assert.equal(parsePanels(many(40), { characters: [] }).length, 40);
 });
 
 test('image prompt: never the caption, SFX or dialogue, nor words that make the model draw boxes', () => {

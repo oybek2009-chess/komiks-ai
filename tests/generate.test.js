@@ -270,6 +270,7 @@ test('dynamic default: pages of 2..6 panels with assigned dynamic templates; ima
   const e = env();
   e.project.defaultTemplate = 'dyn';
   e.project.panelCountTarget = 9;
+  delete e.project.pageCountTarget; // no page minimum here; tests/pages.test.js covers it
   e.providers.forEach((p) => { p.textCalls = []; });
   const providers = [fake('gemini', { paid: true, n: 9 }), fake('pollinations', { n: 9 })];
   const { project } = await generateComic(e.project, { ...e.opts, providers });

@@ -1,5 +1,6 @@
 import { PAGE, pageSlots, pageBackground, isDynamic, dynamicVariants, assignTemplate, DYNAMIC_COUNTS, interiorAnchor } from '../core/layout.js';
-import { confirmPlan, runActions, templateOptions, runSteps, stageLabel, normalizeSfxList, INK } from '../core/comicmath.js';
+import { confirmPlan, runActions, templateOptions, runSteps, stageLabel, normalizeSfxList, INK, frameRect, autoFrame } from '../core/comicmath.js';
+import { normalizeFrame } from '../core/project.js';
 import { BORDER, INSET_OUTLINE, INSET_RING, DEFAULT_LOOK, measureText } from '../export/render.js';
 import { useComicLook } from '../export/look.js';
 import { PAGE_PRESETS, LIMITS, normalizeProjectPage } from '../core/comicsettings.js';
@@ -143,6 +144,83 @@ export async function render(container, ctx) {
       return svg;
     }
 
+    // The <img> is laid out from the same source rect render.js draws (frameRect), as percentages
+    // of the panel box, so the screen and the PNG/PDF crop identically.
+    function placeImage(img, panel, rect, frame = panel.frame) {
+      const iw = img.naturalWidth, ih = img.naturalHeight;
+      if (!iw || !ih) return null;
+      const r = frameRect(iw, ih, rect.w, rect.h, frame, panel.shot);
+      Object.assign(img.style, {
+        objectFit: 'fill', maxWidth: 'none', right: 'auto', bottom: 'auto',
+        width: `${(iw / r.sw) * 100}%`, height: `${(ih / r.sh) * 100}%`,
+        left: `${(-r.sx / r.sw) * 100}%`, top: `${(-r.sy / r.sh) * 100}%`,
+      });
+      return r;
+    }
+
+    // "Rasmni joylash": drag the picture to pan, slider to zoom (1..3), "Avtomatik" to reset.
+    // Saved as panel.frame = { x, y, zoom }; export reads the same frame.
+    let closeFraming = null;
+    function openFraming(p, host, img, panel, rect) {
+      closeFraming?.();
+      const iw = img.naturalWidth, ih = img.naturalHeight;
+      if (!iw || !ih) return;
+      let f = { ...(panel.frame ?? autoFrame(iw, ih, rect.w, rect.h, panel.shot)) };
+      const apply = () => placeImage(img, panel, rect, f);
+      const commit = () => { panel.frame = normalizeFrame(f); save(); };
+      const surface = el('div', { className: 'pframe-drag' });
+      surface.setAttribute('aria-hidden', 'true');
+      let drag = null;
+      surface.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        surface.setPointerCapture(e.pointerId);
+        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, f: { ...f } };
+      });
+      surface.addEventListener('pointermove', (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const r = frameRect(iw, ih, rect.w, rect.h, drag.f, panel.shot);
+        const box = surface.getBoundingClientRect();
+        // the picture follows the pointer: the crop window moves the other way
+        const roomX = iw - r.sw, roomY = ih - r.sh;
+        const dx = ((e.clientX - drag.x) * r.sw) / Math.max(1, box.width);
+        const dy = ((e.clientY - drag.y) * r.sh) / Math.max(1, box.height);
+        f = {
+          ...f,
+          x: roomX > 0 ? Math.min(1, Math.max(0, drag.f.x - dx / roomX)) : f.x,
+          y: roomY > 0 ? Math.min(1, Math.max(0, drag.f.y - dy / roomY)) : f.y,
+        };
+        apply();
+      });
+      const end = (e) => { if (drag && e.pointerId === drag.id) { drag = null; commit(); } };
+      surface.addEventListener('pointerup', end);
+      surface.addEventListener('pointercancel', end);
+      const zoom = el('input', { type: 'range', min: 1, max: 3, step: 0.05, value: f.zoom });
+      zoom.setAttribute('aria-label', 'Kattalashtirish');
+      zoom.oninput = () => { f = { ...f, zoom: Number(zoom.value) }; apply(); };
+      zoom.onchange = commit;
+      const auto = el('button', { type: 'button', textContent: 'Avtomatik', onclick: () => {
+        delete panel.frame;
+        f = autoFrame(iw, ih, rect.w, rect.h, panel.shot);
+        zoom.value = String(f.zoom);
+        placeImage(img, panel, rect);
+        save();
+      } });
+      const done = el('button', { type: 'button', className: 'primary', textContent: 'Tayyor', onclick: () => closeFraming?.() });
+      const bar = el('div', { className: 'pframe-bar', role: 'group' }, el('span', { textContent: 'Zoom' }), zoom, auto, done);
+      bar.setAttribute('aria-label', 'Rasmni joylash');
+      bar.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFraming?.(); });
+      host.append(surface);
+      p.append(bar);
+      p.classList.add('framing');
+      zoom.focus({ preventScroll: true });
+      closeFraming = () => {
+        closeFraming = null;
+        surface.remove();
+        bar.remove();
+        p.classList.remove('framing');
+      };
+    }
+
     function panelEl(page, panel, slot, index, caps, limits) {
       const rect = slot.box;
       const poly = !slot.rect;
@@ -159,8 +237,10 @@ export async function render(container, ctx) {
         host.style.clipPath = `polygon(${slot.pts.map(([x, y]) => `${pct(x - rect.x, rect.w)} ${pct(y - rect.y, rect.h)}`).join(', ')})`;
         p.append(host);
       }
+      let img = null;
       if (panel.imageId) {
-        const img = el('img', { alt: panel.description ?? '', draggable: false });
+        img = el('img', { alt: panel.description ?? '', draggable: false });
+        img.addEventListener('load', () => placeImage(img, panel, rect));
         host.append(img);
         imageURL(panel.imageId).then((u) => { if (u && !disposed) img.src = u; });
       } else {
@@ -186,7 +266,8 @@ export async function render(container, ctx) {
       }
       const pbar = el('div', { className: 'pbar' },
         iconButton('redraw', 'Qayta chizish', { className: 'light', disabled: locked(), onclick: () => run('images', [panel.id]) }),
-        iconButton('edit', 'Tahrir', { className: 'light', disabled: locked(), onclick: () => openPanelEditor(project, panel, () => { draw(); save(); }) }));
+        iconButton('edit', 'Tahrir', { className: 'light', disabled: locked(), onclick: () => openPanelEditor(project, panel, () => { draw(); save(); }) }),
+        ...(img ? [iconButton('frame', 'Rasmni joylash', { className: 'light', disabled: locked(), onclick: () => openFraming(p, host, img, panel, rect) })] : []));
       if (poly) {
         // the bounding box overlaps neighbours: anchor the tools at a point inside the polygon
         const [ax, ay] = interiorAnchor(slot.pts);
@@ -261,6 +342,7 @@ export async function render(container, ctx) {
     }
 
     function draw() {
+      closeFraming?.();
       const pages = project.pages.filter((pg) => pg.panels.length);
       reviewing = reviewState(project) === 'review';
       sub.textContent = `> ${pages.length} sahifa // ${pages.reduce((k, pg) => k + pg.panels.length, 0)} kadr`;

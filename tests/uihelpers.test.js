@@ -47,10 +47,10 @@ test('validateImageFile accepts image/* up to 8 MB only', () => {
   assert.match(validateImageFile(null), /rasm/i);
 });
 
-test('clampPanelCount clamps to 1..24, default 8 for junk', () => {
+test('clampPanelCount clamps to 1..180, default 8 for junk', () => {
   assert.equal(clampPanelCount('12'), 12);
   assert.equal(clampPanelCount(0), 1);
-  assert.equal(clampPanelCount(99), 24);
+  assert.equal(clampPanelCount(999), 180);
   assert.equal(clampPanelCount('abc'), 8);
   assert.equal(clampPanelCount(5.7), 6);
 });

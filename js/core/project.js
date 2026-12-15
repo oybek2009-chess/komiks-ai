@@ -2,6 +2,7 @@ import { DEFAULTS } from './defaults.js';
 import { normalizeProjectPage } from './comicsettings.js';
 import { isTemplate, isDynamic, pageSlots, dynamicVariants, DYNAMIC_COUNTS } from './layout.js';
 import { normalizeSfxList } from './comicmath.js';
+import { clampPageCount, clampPanelCount } from './uihelpers.js';
 
 const FORMAT = 'komiks-ai/1';
 export const DATA_URL = /^data:image\/[a-z0-9.+-]+;base64,/i;
@@ -27,7 +28,8 @@ export function createProject(name, { review = false } = {}) {
     locations: [],
     characters: [],
     defaultTemplate: 'dyn', // DINAMIK: dynamic layouts chosen per page
-    panelCountTarget: 8,
+    pageCountTarget: 10, // the user edits pages; panels = pages x panels per page
+    panelCountTarget: 40,
     reviewBeforeImages: review === true,
     pages: [{ id: uid(), template: 4, panels: [] }],
   };
@@ -56,9 +58,34 @@ export function parseProjectFile(text) {
   if (project.defaultTemplate !== undefined && project.defaultTemplate !== 'dyn' && !DEFAULTS.templates.includes(project.defaultTemplate)) {
     project.defaultTemplate = 'dyn';
   }
+  ensurePageCount(project);
   const page = normalizeProjectPage(project.page); // per-project page size / gutter / background
   if (page) project.page = page; else delete project.page;
   return { project, images };
+}
+
+// pageCountTarget (10..30) is what the user edits; panelCountTarget, which the prompts use, is
+// derived from it: pages x panels per page. Old projects without one get
+// max(10, ceil(panelCountTarget / perPage)). Mutates and returns the project.
+export function ensurePageCount(project, perPage = 4) {
+  const per = Math.min(6, Math.max(2, Math.round(Number(perPage)) || 4));
+  const given = Number(project.pageCountTarget);
+  if (Number.isFinite(given)) project.pageCountTarget = clampPageCount(given);
+  else {
+    const old = Number(project.panelCountTarget);
+    project.pageCountTarget = clampPageCount(Number.isFinite(old) && old > 0 ? Math.ceil(old / per) : 0);
+  }
+  project.panelCountTarget = clampPanelCount(project.pageCountTarget * per);
+  return project;
+}
+
+// Manual image framing of a panel: focus x,y in 0..1, zoom 1..3; anything else is dropped (null).
+export function normalizeFrame(f) {
+  if (!f || typeof f !== 'object' || Array.isArray(f)) return null;
+  const { x, y, zoom } = f;
+  if (![x, y, zoom].every((v) => typeof v === 'number' && Number.isFinite(v))) return null;
+  const c = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  return { x: c(x, 0, 1), y: c(y, 0, 1), zoom: c(zoom, 1, 3) };
 }
 
 // Imported pages: known template, optional black background, clamped SFX overlays.
@@ -71,6 +98,10 @@ function checkPage(pg) {
       out.dialogue = (Array.isArray(panel.dialogue) ? panel.dialogue : [])
         .filter((d) => d && typeof d === 'object' && !Array.isArray(d))
         .map((d) => ({ ...d, text: d.text == null ? '' : String(d.text) }));
+    }
+    if ('frame' in panel) {
+      const frame = normalizeFrame(panel.frame);
+      if (frame) out.frame = frame; else delete out.frame;
     }
     return out;
   }) };

@@ -1,5 +1,7 @@
 import { DEFAULTS } from '../core/defaults.js';
 import { getProject, saveProject } from '../store/db.js';
+import { loadSettings } from '../store/settings.js';
+import { ensurePageCount } from '../core/project.js';
 import { debounce } from '../core/uihelpers.js';
 import { toast } from './dialogs.js';
 
@@ -29,6 +31,8 @@ export function trackWrite(promise) {
 export async function projectScreen(container, ctx, title, build, variant = '') {
   await lastWrite;
   const project = ctx.projectId ? await getProject(ctx.projectId) : null;
+  // pages are what the user edits; old projects get pageCountTarget (>= 10) derived here
+  if (project) ensurePageCount(project, loadSettings().comic.panel.perPage);
   if (!project) {
     container.replaceChildren(el('section', { className: 'empty-state' },
       el('h2', { textContent: 'Loyiha topilmadi' }),

@@ -111,11 +111,34 @@ export function runActions(project) {
   ];
 }
 
-// object-fit: cover source crop.
+// Auto framing of a panel image (no manual frame saved): centred, zoom 1, except when the crop
+// cuts the top and bottom of the picture (it is taller than the panel's shape): then the focus
+// moves up, where faces sit (0.38; 0.42 for close-up shots, whose face fills more of the frame).
+const CLOSE_SHOTS = new Set(['close-up', 'extreme-close-up']);
+export function autoFrame(imgW, imgH, w, h, shot) {
+  const cutsHeight = imgH / imgW > h / w + 1e-9;
+  const y = !cutsHeight ? 0.5 : CLOSE_SHOTS.has(shot) ? 0.42 : 0.38;
+  return { x: 0.5, y, zoom: 1 };
+}
+
+const unit = (v, d) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : d);
+
+// Source rect of the image shown in a w x h panel (object-fit: cover, then zoom and pan).
+// frame = { x, y, zoom }: x, y in 0..1 place the crop window along the room it has to move
+// (0.5 = centre, like CSS object-position), zoom 1..3 (1 = plain cover). Without a frame the
+// auto frame is used (shot: the panel's camera shot). The result always lies inside the image.
+// Shared by the comic screen and the PNG/PDF export, so both crop identically.
+export function frameRect(imgW, imgH, w, h, frame, shot) {
+  const f = frame ?? autoFrame(imgW, imgH, w, h, shot);
+  const zoom = Number.isFinite(f.zoom) ? Math.min(3, Math.max(1, f.zoom)) : 1;
+  const s = Math.max(w / imgW, h / imgH) * zoom;
+  const sw = Math.min(imgW, w / s), sh = Math.min(imgH, h / s);
+  return { sx: (imgW - sw) * unit(f.x, 0.5), sy: (imgH - sh) * unit(f.y, 0.5), sw, sh };
+}
+
+// object-fit: cover source crop, centred.
 export function coverRect(imgW, imgH, w, h) {
-  const s = Math.max(w / imgW, h / imgH);
-  const sw = w / s, sh = h / s;
-  return { sx: (imgW - sw) / 2, sy: (imgH - sh) / 2, sw, sh };
+  return frameRect(imgW, imgH, w, h, { x: 0.5, y: 0.5, zoom: 1 });
 }
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -361,7 +384,7 @@ export function runSteps(project, mode) {
 
 const STAGE_LABELS = {
   script: () => 'SSENARIY YOZILMOQDA',
-  split: () => "KADRLARGA BO'LINMOQDA",
+  split: (p) => (p.total > 1 ? `KADRLARGA BO'LINMOQDA ${Math.min(p.total, p.done + 1)}/${p.total}` : "KADRLARGA BO'LINMOQDA"),
   characters: () => 'PERSONAJLAR CHIZILMOQDA',
   images: (p) => `RASMLAR ${p.done}/${p.total}`,
 };

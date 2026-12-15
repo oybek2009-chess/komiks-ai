@@ -293,11 +293,15 @@ export function pageBackground(page, base = '#ffffff') {
 }
 
 // Panels per page for a dynamic comic: about 4, always 2..6 (a lone panel gets a page of 1).
-export function paginate(n, perPage = 4) {
+// minPages (optional): fill at least that many pages when every page can still keep 2 panels,
+// otherwise as many pages as the 2-per-page rule allows.
+export function paginate(n, perPage = 4, minPages = 0) {
   if (n <= 0) return [];
   if (n === 1) return [1];
   const per = Math.min(6, Math.max(2, Math.round(Number(perPage)) || 4));
   let pages = Math.max(1, Math.round(n / per));
+  const min = Math.round(Number(minPages));
+  if (Number.isFinite(min) && min > pages) pages = Math.max(pages, Math.min(min, Math.floor(n / 2)));
   while (Math.ceil(n / pages) > 6) pages++;
   while (pages > 1 && Math.floor(n / pages) < 2) pages--;
   const base = Math.floor(n / pages), extra = n % pages;

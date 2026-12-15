@@ -1,7 +1,7 @@
 import { listProjects, getProject, saveProject, deleteProject, saveImportedImages, imageURL } from '../store/db.js';
 import { remapImageIds } from '../store/imagerefs.js';
-import { createProject, parseProjectFile, uid, BAD_FILE_MESSAGE } from '../core/project.js';
-import { coverImageId, projectInitial, nameFromIdea, clampPanelCount } from '../core/uihelpers.js';
+import { createProject, parseProjectFile, uid, BAD_FILE_MESSAGE, ensurePageCount } from '../core/project.js';
+import { coverImageId, projectInitial, nameFromIdea, clampPageCount, PAGE_LIMITS } from '../core/uihelpers.js';
 import { DEFAULTS } from '../core/defaults.js';
 import { loadSettings } from '../store/settings.js';
 import { downloadProjectJSON, withBusy } from '../export/export.js';
@@ -105,7 +105,8 @@ export async function render(container, ctx) {
     if (!text) { toast("Avval g'oyani yozing", 'error'); idea.focus(); return; }
     const project = createProject(nameFromIdea(text), { review: loadSettings().comic.gen.review });
     project.idea = text;
-    project.panelCountTarget = clampPanelCount(count.value);
+    project.pageCountTarget = clampPageCount(count.value);
+    ensurePageCount(project, loadSettings().comic.panel.perPage); // panels = pages x panels per page
     project.defaultTemplate = template;
     if (template !== 'dyn') project.pages[0].template = template;
     project.language = lang.value;
@@ -157,9 +158,16 @@ export async function render(container, ctx) {
   const idea = el('textarea', { rows: 4, placeholder: "Masalan: 1000-darajali qahramon qayta tug'ilib, 1-sinfga boradi" });
   idea.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) createFull(); });
   const assist = attachIdeaAssist(idea, { getLanguage: () => lang.value });
-  const count = el('input', { type: 'number', min: 1, max: 24, value: 8 });
-  count.setAttribute('aria-label', 'Kadrlar soni (1-24)');
-  count.onchange = () => { count.value = clampPanelCount(count.value); };
+  const count = el('input', { type: 'number', min: PAGE_LIMITS[0], max: PAGE_LIMITS[1], value: PAGE_LIMITS[0] });
+  count.setAttribute('aria-label', `Sahifalar soni (${PAGE_LIMITS[0]}-${PAGE_LIMITS[1]})`);
+  const countHint = el('span', { className: 'count-hint' });
+  const updateHint = () => {
+    const pages = clampPageCount(count.value);
+    countHint.textContent = `> ${pages} sahifa // ${pages * loadSettings().comic.panel.perPage} kadr`;
+  };
+  count.oninput = () => { if (count.value !== '') updateHint(); };
+  count.onchange = () => { count.value = clampPageCount(count.value); updateHint(); };
+  updateHint();
   let template = loadSettings().comic.panel.template; // "Komiks ko'rinishi" default template
   const templates = chipGroup('Sahifa shabloni', templateChips(), template, (n) => { template = n; }, { small: true });
   const lang = el('select');
@@ -190,7 +198,8 @@ export async function render(container, ctx) {
           field("G'oya", idea),
           el('div', { className: 'idea-tools' }, assist.button, assist.live),
           el('div', { className: 'settings-row' },
-            opt('Kadrlar soni', el('div', { className: 'count-pill' }, count)),
+            opt('Sahifalar', el('div', { className: 'count-pill' }, count)),
+            countHint,
             opt('Shablon', templates),
             opt('Til', el('div', { className: 'select-pill' }, lang))),
           el('button', { className: 'primary big make-btn', textContent: 'Komiks yaratish', onclick: createFull })),

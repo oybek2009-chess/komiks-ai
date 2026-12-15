@@ -36,9 +36,12 @@ const LANG_NAMES = { uz: 'Uzbek (Latin script)', en: 'English', ru: 'Russian' };
 
 const langName = (code) => LANG_NAMES[code] ?? code;
 
-export function buildScriptPrompt(idea, language, panelCountTarget) {
-  return `Write a short comic script in ${langName(language)} based on this idea:\n${idea}\n\n`
-    + `The script should fit about ${panelCountTarget} panels. Describe each scene briefly and give the characters short dialogue lines. `
+// pageCountTarget (optional): the comic is long, so the story must carry that many pages.
+export function buildScriptPrompt(idea, language, panelCountTarget, pageCountTarget) {
+  const pages = Number(pageCountTarget) > 0 ? Math.round(Number(pageCountTarget)) : Math.max(1, Math.ceil(Number(panelCountTarget) / 4) || 1);
+  return `Write a comic script in ${langName(language)} based on this idea:\n${idea}\n\n`
+    + `The story must be long enough for about ${panelCountTarget} panels across ${pages} pages, with a clear beginning, middle and end. `
+    + 'Write it as many short consecutive scenes, separated by blank lines. Describe each scene briefly and give the characters short dialogue lines. '
     + 'Reply with the script text only.';
 }
 
@@ -58,7 +61,8 @@ export function buildIdeaPrompt({ language, seedText = '', avoid = [], ingredien
   return lines.join('\n');
 }
 
-export function buildSplitPrompt(project) {
+// part (optional): { index, count } when a long script is split in consecutive chunks.
+export function buildSplitPrompt(project, part = null) {
   const hasChars = (project.characters ?? []).length > 0;
   const chars = (project.characters ?? []).map((c) => `- ${c.name}: ${c.description ?? ''}`).join('\n') || '- (none)';
   const locs = (project.locations ?? []).map((l) => `- ${l.name}: ${l.description ?? ''}`).join('\n') || '- (none)';
@@ -73,6 +77,9 @@ export function buildSplitPrompt(project) {
     + '"caption":"<narration or inner monologue in ' + lang + '>|null","speakerSide":"left|right|center",'
     + '"dialogue":[{"character":"<name>|null","text":"<in ' + lang + '>","kind":"speech|thought|shout|narration"}]}]}\n'
     + `Produce exactly ${project.panelCountTarget} panels.\n`
+    + (part && part.count > 1
+      ? `The script below is part ${part.index} of ${part.count} of a longer story: split only this part, ${part.index === 1 ? 'it is the opening' : 'it continues straight from the previous part (no new establishing recap unless the place changes)'}.\n`
+      : '')
     + 'Direct the page like a professional comic artist: open with an establishing shot; use an extreme close-up on emotional beats; '
     + 'never give two consecutive panels the same shot; mark exactly one panel per page (about every 4 panels) with "emphasis":"high" for the key moment, others normal or low. '
     + '"sfx" only for real sounds or strong motion (BAM, VUSH, TAQ), at most 1-2 per page, otherwise null. '
@@ -176,7 +183,7 @@ const byName = (list, name) => {
 };
 
 // A split never yields more panels than asked for (and never more than MAX_PANELS).
-const MAX_PANELS = 24;
+export const MAX_PANELS = 180; // 30 pages x 6 panels
 export function parsePanels(text, project) {
   const data = extractJson(text);
   const raw = Array.isArray(data?.panels) ? data.panels : null;
