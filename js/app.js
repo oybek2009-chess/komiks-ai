@@ -6,7 +6,7 @@ import * as style from './ui/style.js';
 import * as comic from './ui/comic.js';
 import { parseHash } from './core/route.js';
 import { toast } from './ui/dialogs.js';
-import { getProject } from './store/db.js';
+import { getProject, sweepOrphanImagesSoon } from './store/db.js';
 import { needsDrawing, formatClock } from './core/uihelpers.js';
 
 // Screen registry: later tasks replace the modules in js/ui/ (each exports render(container, ctx)).
@@ -73,6 +73,7 @@ const onScroll = () => topbar?.classList.toggle('scrolled', window.scrollY > 4);
 window.addEventListener('scroll', onScroll, { passive: true });
 onScroll();
 renderRoute();
+sweepOrphanImagesSoon(); // free blobs left by redraws/deletes in earlier sessions
 
 // Lime dot on the Komiks tab while a script exists but nothing has been drawn yet.
 function setComicDot(project) {

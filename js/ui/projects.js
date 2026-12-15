@@ -1,4 +1,5 @@
-import { listProjects, getProject, saveProject, deleteProject, saveImage, imageURL } from '../store/db.js';
+import { listProjects, getProject, saveProject, deleteProject, saveImportedImages, imageURL } from '../store/db.js';
+import { remapImageIds } from '../store/imagerefs.js';
 import { createProject, parseProjectFile, uid, BAD_FILE_MESSAGE } from '../core/project.js';
 import { coverImageId, projectInitial, nameFromIdea, clampPanelCount } from '../core/uihelpers.js';
 import { DEFAULTS } from '../core/defaults.js';
@@ -19,10 +20,12 @@ function dataUrlToBlob(url) {
 }
 
 async function importFile(file) {
-  const { project, images } = parseProjectFile(await file.text());
+  const parsed = parseProjectFile(await file.text());
+  // fresh ids: an import never shares (or overwrites) blobs with existing projects
+  const { project, images } = remapImageIds(parsed.project, parsed.images, uid);
   const entries = [];
   for (const [id, url] of images) entries.push([id, dataUrlToBlob(url)]); // decode all first; throws on bad base64
-  for (const [id, blob] of entries) await saveImage(blob, id);
+  await saveImportedImages(entries);
   await saveProject(project);
   return project;
 }
@@ -124,7 +127,7 @@ export async function render(container, ctx) {
     copy.id = uid();
     copy.name = `${src.name} (nusxa)`;
     copy.createdAt = Date.now();
-    await saveProject(copy); // images are shared by id, blobs are not copied
+    await saveProject(copy); // images are shared by id (never overwritten), blobs are not copied
     toast('Nusxa yaratildi', 'ok');
     await refresh();
   }

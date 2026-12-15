@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeSettings, normalizeOrder } from '../js/store/settings.js';
-import { projectImageIds, orphanedImageIds } from '../js/store/imagerefs.js';
+import { projectImageIds, orphanedImageIds, remapImageIds, sweepableImageIds, imageRecord, recordBlob, recordCreatedAt } from '../js/store/imagerefs.js';
 import { DEFAULTS } from '../js/core/defaults.js';
 
 test('mergeSettings: empty/corrupt input gives defaults', () => {
@@ -64,4 +64,63 @@ test('mergeSettings: comic uppercase lettering defaults off', () => {
   assert.equal(mergeSettings({}).comicCaps, false);
   assert.equal(mergeSettings({ comicCaps: true }).comicCaps, true);
   assert.equal(mergeSettings({ comicCaps: 'yes' }).comicCaps, false);
+});
+
+test('remapImageIds gives every imported image a fresh id and rewrites panel and character refs', () => {
+  const project = {
+    pages: [{ panels: [{ imageId: 'a', status: 'done' }, { imageId: 'b', status: 'done' }, {}] }],
+    characters: [{ refImageId: 'c' }, { refImageId: null }],
+  };
+  const images = new Map([['a', 'A'], ['b', 'B'], ['c', 'C']]);
+  let n = 0;
+  const out = remapImageIds(project, images, () => `new${++n}`);
+  const map = Object.fromEntries(out.images);
+  const [p1, p2, p3] = out.project.pages[0].panels;
+  assert.equal(map[p1.imageId], 'A');
+  assert.equal(map[p2.imageId], 'B');
+  assert.equal(map[out.project.characters[0].refImageId], 'C');
+  assert.equal(out.images.size, 3);
+  for (const id of out.images.keys()) assert.match(id, /^new\d$/);
+  assert.equal(p3.imageId, undefined);
+  assert.equal(out.project.characters[1].refImageId, null);
+  assert.equal(project.pages[0].panels[0].imageId, 'a'); // input left untouched
+});
+
+test('remapImageIds: one source image used twice keeps one new id; dangling refs are cleared', () => {
+  const project = {
+    pages: [{ panels: [{ imageId: 'a', status: 'done' }, { imageId: 'gone', status: 'done' }] }],
+    characters: [{ refImageId: 'a' }, { refImageId: 'gone2' }],
+  };
+  const out = remapImageIds(project, new Map([['a', 'A']]), () => 'x1');
+  const [p1, p2] = out.project.pages[0].panels;
+  assert.equal(p1.imageId, 'x1');
+  assert.equal(out.project.characters[0].refImageId, 'x1');
+  assert.equal(p2.imageId, null);
+  assert.equal(p2.status, 'empty'); // so "missing" mode redraws it
+  assert.equal(out.project.characters[1].refImageId, null);
+});
+
+test('sweepableImageIds: unreferenced and older than the grace period only', () => {
+  const now = 100_000;
+  const projects = [proj(['a'], ['c']), proj(['b'], [])];
+  const entries = [
+    { id: 'a', createdAt: 0 },          // referenced
+    { id: 'b', createdAt: undefined },  // referenced (legacy)
+    { id: 'c', createdAt: now },        // referenced
+    { id: 'old', createdAt: now - 31_000 },
+    { id: 'legacy', createdAt: undefined }, // no timestamp counts as old
+    { id: 'fresh', createdAt: now - 5_000 },
+  ];
+  assert.deepEqual(sweepableImageIds(entries, projects, { now, graceMs: 30_000 }).sort(), ['legacy', 'old']);
+  assert.deepEqual(sweepableImageIds(entries, [], { now, graceMs: 30_000 }).sort(), ['a', 'b', 'legacy', 'old']);
+});
+
+test('image records carry createdAt; legacy bare blobs still read', () => {
+  const blob = new Blob(['x']);
+  const rec = imageRecord(blob, 42);
+  assert.equal(recordBlob(rec), blob);
+  assert.equal(recordCreatedAt(rec), 42);
+  assert.equal(recordBlob(blob), blob);
+  assert.equal(recordCreatedAt(blob), undefined);
+  assert.equal(recordBlob(undefined), null);
 });

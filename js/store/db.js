@@ -1,5 +1,5 @@
 import { uid } from '../core/project.js';
-import { orphanedImageIds } from './imagerefs.js';
+import { orphanedImageIds, imageRecord, recordBlob, recordCreatedAt, sweepableImageIds } from './imagerefs.js';
 
 const DB_NAME = 'komiks-ai';
 let dbPromise = null;
@@ -108,15 +108,67 @@ function revokeCached(id) {
   p.then((u) => { if (u) URL.revokeObjectURL(u); }, () => {});
 }
 
-export async function saveImage(blob, id = uid()) {
-  await putDone('images', blob, id);
-  revokeCached(id);
+// Always a new id: stored images are never overwritten, since copies and imports may share them.
+export async function saveImage(blob) {
+  const id = uid();
+  await putDone('images', imageRecord(blob), id);
   return id;
+}
+
+// Stores imported images under ids the caller just minted (see remapImageIds) in one transaction.
+export async function saveImportedImages(entries) {
+  const db = await open();
+  const now = Date.now();
+  await new Promise((resolve, reject) => {
+    const t = db.transaction('images', 'readwrite');
+    for (const [id, blob] of entries) t.objectStore('images').put(imageRecord(blob, now), id);
+    t.oncomplete = () => resolve();
+    t.onerror = t.onabort = () => reject(t.error);
+  });
 }
 
 export async function getImage(id) {
   const db = await open();
-  return (await req(db.transaction('images').objectStore('images').get(id))) ?? null;
+  return recordBlob(await req(db.transaction('images').objectStore('images').get(id)));
+}
+
+// Deletes stored images no project references, skipping ones younger than graceMs.
+// Projects are read and images deleted in one transaction. Resolves with the removed ids.
+export async function sweepOrphanImages({ graceMs = 30_000 } = {}) {
+  const db = await open();
+  const now = Date.now();
+  const removed = [];
+  await new Promise((resolve, reject) => {
+    const t = db.transaction(['projects', 'images'], 'readwrite');
+    const images = t.objectStore('images');
+    let projects = null;
+    let entries = null;
+    const decide = () => {
+      if (!projects || !entries) return;
+      for (const id of sweepableImageIds(entries, projects, { now, graceMs })) { images.delete(id); removed.push(id); }
+    };
+    const g = t.objectStore('projects').getAll();
+    g.onsuccess = () => { projects = g.result; decide(); };
+    const found = [];
+    const c = images.openCursor();
+    c.onsuccess = () => {
+      const cur = c.result;
+      if (!cur) { entries = found; decide(); return; }
+      found.push({ id: cur.key, createdAt: recordCreatedAt(cur.value) });
+      cur.continue();
+    };
+    t.oncomplete = () => resolve();
+    t.onerror = t.onabort = () => reject(t.error);
+  });
+  for (const id of removed) revokeCached(id);
+  return removed;
+}
+
+// Runs the sweep when the browser is idle; never blocks and never throws.
+export function sweepOrphanImagesSoon(opts) {
+  const go = () => { sweepOrphanImages(opts).catch(() => {}); };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 5000 });
+  else setTimeout(go, 1000);
 }
 
 export function imageURL(id) {

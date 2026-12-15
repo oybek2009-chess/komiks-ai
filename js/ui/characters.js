@@ -1,6 +1,6 @@
 import { uid } from '../core/project.js';
 import { buildCharacterSheetPrompt, buildVisualDescriptionPrompt, parseVisualDescription, needsVisual } from '../ai/prompts.js';
-import { saveImage, imageURL, updateProject } from '../store/db.js';
+import { saveImage, imageURL, updateProject, sweepOrphanImagesSoon } from '../store/db.js';
 import { validateImageFile, setCharacterImage, ensureSeeds, upsertCharacter } from '../core/uihelpers.js';
 import { runAi } from './aiRun.js';
 import { toast } from './dialogs.js';
@@ -18,9 +18,10 @@ export function render(container, ctx) {
     let unsubs = [];
 
     async function setImage(c, blob, thumb) {
-      const imageId = await saveImage(blob, c.refImageId ?? undefined);
+      const imageId = await saveImage(blob); // new id: copies/imports may share the old one
       // Persist only this field against the stored project (character may be gone / project edited elsewhere).
       await updateProject(project.id, (p) => setCharacterImage(p, c.id, imageId));
+      sweepOrphanImagesSoon(); // the replaced portrait is no longer referenced
       if (save.isDisposed()) return;
       c.refImageId = imageId;
       save(); // a whole-project autosave already in flight must not leave the old image id last

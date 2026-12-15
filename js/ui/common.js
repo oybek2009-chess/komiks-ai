@@ -20,6 +20,12 @@ export function field(label, control) {
 // The last screen's flushed autosave; the next screen waits for it so it never loads a stale copy
 // (e.g. a checkbox toggled < 500 ms before navigating) and later overwrites the change.
 let lastWrite = Promise.resolve();
+// Makes the next screen also wait for `promise` (e.g. a generation run that saves once more
+// after being aborted by navigation). Its failure never blocks navigation.
+export function trackWrite(promise) {
+  lastWrite = Promise.all([lastWrite, Promise.resolve(promise).catch(() => {})]).then(() => {});
+  return promise;
+}
 export async function projectScreen(container, ctx, title, build, variant = '') {
   await lastWrite;
   const project = ctx.projectId ? await getProject(ctx.projectId) : null;
@@ -50,7 +56,7 @@ export async function projectScreen(container, ctx, title, build, variant = '') 
   if (SECTION_NUMS[title]) root.dataset.scn = SECTION_NUMS[title];
   container.replaceChildren(root);
   await build(root, project, save);
-  return () => { save.flush(); lastWrite = chain; disposed = true; };
+  return () => { save.flush(); trackWrite(chain); disposed = true; };
 }
 
 // Segmented chip group (buttons with aria-pressed). onPick(value) is called on change.

@@ -3,13 +3,13 @@ import { confirmPlan, runActions, templateOptions, runSteps, stageLabel, fadeBan
 import { BORDER, INSET_OUTLINE, INSET_RING } from '../export/render.js';
 import { generateComic } from '../core/generate.js';
 import { PROVIDERS } from '../ai/providers/index.js';
-import { getImage, saveImage, saveProject, imageURL } from '../store/db.js';
+import { getImage, saveImage, saveProject, imageURL, sweepOrphanImagesSoon } from '../store/db.js';
 import { loadSettings } from '../store/settings.js';
 import { confirmPaidFor } from './aiRun.js';
 import { confirmDialog, toast } from './dialogs.js';
 import { downloadPagePNG, downloadPDF, withBusy } from '../export/export.js';
 import { mountBubble, mountConnectors, mountSfx, openPanelEditor } from './bubbleEditor.js';
-import { el, chipGroup, projectScreen, takeAutoStart, projectChanged, subline } from './common.js';
+import { el, chipGroup, projectScreen, takeAutoStart, projectChanged, subline, trackWrite } from './common.js';
 import { reviewState } from '../core/uihelpers.js';
 import { icon, iconButton, busyTarget } from './icons.js';
 
@@ -266,10 +266,11 @@ export async function render(container, ctx) {
       rendering.textContent = '>RENDERING… 0%';
       draw();
       try {
-        const { failed } = await generateComic(project, {
+        // tracked: an abort on navigation still saves once, and the next screen must load after it
+        const { failed } = await trackWrite(generateComic(project, {
           settings, providers: PROVIDERS, saveImage, loadImage: getImage, saveProject,
           confirmPaid: confirmPaidFor(settings), onProgress, signal: abort.signal, mode, panelIds,
-        });
+        }));
         if (disposed) return;
         if (failed) toast(`${failed} ta rasm chizilmadi`, 'error');
         else if (!project.pages.some((pg) => pg.panels.some((p) => p.status === 'done'))) toast("Kadrlar tayyor. Rasmlarni chizishingiz mumkin", 'ok');
@@ -281,6 +282,7 @@ export async function render(container, ctx) {
         else { status.textContent = e?.message || 'Xatolik yuz berdi'; toast(status.textContent, 'error'); }
       } finally {
         abort = null;
+        sweepOrphanImagesSoon(); // redrawn panels leave their old images behind
         if (!disposed) { progress.hidden = true; big.hidden = false; draw(); projectChanged(project); }
       }
     }
