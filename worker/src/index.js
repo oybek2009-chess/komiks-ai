@@ -298,15 +298,16 @@ const CF_IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell';
 const CF_MAX_PROMPT = 2048;
 async function cfImage(body, env, cors) {
   if (!env?.AI || typeof env.AI.run !== 'function') return json({ error: 'unavailable' }, 501, cors);
-  const { prompt, seed } = body;
+  const { prompt } = body; // flux-1-schnell on Workers AI rejects a seed field
   if (typeof prompt !== 'string' || !prompt.trim()) return json({ error: 'prompt' }, 400, cors);
   const input = { prompt: prompt.slice(0, CF_MAX_PROMPT), steps: 4 };
-  if (seed != null && seed !== '' && Number.isFinite(Number(seed))) input.seed = Math.trunc(Number(seed));
   let out;
   try {
     out = await env.AI.run(CF_IMAGE_MODEL, input);
-  } catch {
-    return json({ error: 'quota' }, 429, cors);
+  } catch (e) {
+    const msg = String(e?.message ?? e);
+    const quota = /4006|neuron|allocation|limit/i.test(msg);
+    return json({ error: quota ? 'quota' : 'upstream', detail: msg.slice(0, 200) }, quota ? 429 : 502, cors);
   }
   if (typeof out?.image !== 'string' || !out.image) return json({ error: 'upstream' }, 502, cors);
   let bytes;

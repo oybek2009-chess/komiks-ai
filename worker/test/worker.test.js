@@ -410,7 +410,7 @@ const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 const aiEnv = (run) => ({ ...env, AI: { run: async (...a) => { aiEnv.calls.push(a); return run(...a); } } });
 aiEnv.calls = [];
 
-test('cf image: FLUX schnell with 4 steps and the seed, base64 decoded to image/jpeg, size ignored', async () => {
+test('cf image: FLUX schnell with 4 steps and no seed (the model rejects one), base64 decoded to image/jpeg, size ignored', async () => {
   aiEnv.calls = [];
   mock(() => { throw new Error('no fetch'); });
   const e = aiEnv(async () => ({ image: Buffer.from(JPEG).toString('base64') }));
@@ -419,7 +419,7 @@ test('cf image: FLUX schnell with 4 steps and the seed, base64 decoded to image/
   assert.equal(res.headers.get('content-type'), 'image/jpeg');
   assert.equal(res.headers.get('access-control-allow-origin'), ORIGIN);
   assert.deepEqual(new Uint8Array(await res.arrayBuffer()), JPEG);
-  assert.deepEqual(aiEnv.calls[0], ['@cf/black-forest-labs/flux-1-schnell', { prompt: 'a cat', steps: 4, seed: 7 }]);
+  assert.deepEqual(aiEnv.calls[0], ['@cf/black-forest-labs/flux-1-schnell', { prompt: 'a cat', steps: 4 }]);
   assert.equal(calls.length, 0);
 });
 
@@ -435,10 +435,13 @@ test('cf image: prompt clamped to 2048 chars; no or bad seed is left out; bad pr
   assert.equal(aiEnv.calls.length, 1);
 });
 
-test('cf image: an AI error (daily free allocation) is 429 quota; a missing image is 502 upstream', async () => {
+test('cf image: a daily-allocation error is 429 quota, other AI errors and a missing image is 502 upstream', async () => {
   const quota = await postEnv(aiEnv(async () => { throw new Error('4006: you have used up your daily free allocation of 10,000 neurons'); }), '/cf/image', { prompt: 'p' });
   assert.equal(quota.status, 429);
-  assert.deepEqual(await quota.json(), { error: 'quota' });
+  assert.equal((await quota.json()).error, 'quota');
+  const schema = await postEnv(aiEnv(async () => { throw new Error('5006: Error: Additional or unevaluated properties'); }), '/cf/image', { prompt: 'p' });
+  assert.equal(schema.status, 502);
+  assert.equal((await schema.json()).error, 'upstream');
   const empty = await postEnv(aiEnv(async () => ({})), '/cf/image', { prompt: 'p' });
   assert.equal(empty.status, 502);
   assert.deepEqual(await empty.json(), { error: 'upstream' });
