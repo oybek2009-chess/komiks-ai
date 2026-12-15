@@ -1,4 +1,5 @@
-import { PAGE } from '../core/layout.js';
+import { PAGE, pageSlots } from '../core/layout.js';
+import { pdfSheets, panelCrop, panelFileName } from '../core/pdfsheets.js';
 import { exportFileName, pdfFormat, normalizeProjectPage } from '../core/comicsettings.js';
 import { useComicLook } from './look.js';
 import { serializeProject } from '../core/project.js';
@@ -44,6 +45,29 @@ export async function pageImageFile(project, pageIndex) {
   return { blob: await toBlob(canvas, img.type, img.quality), name: exportFileName(comic.export.filename, { name: project.name, page: pageIndex + 1 }, img.ext) };
 }
 
+// One panel of a page as a PNG { blob, name }: the page drawn at the export scale, cropped to the
+// panel's box (its bubbles and SFX included).
+export async function panelImageFile(project, pageIndex, panelIndex) {
+  const page = exportPages(project)[pageIndex];
+  const slot = page && pageSlots(page.template)[panelIndex];
+  if (!slot || panelIndex >= page.panels.length) throw new Error('Sahifa topilmadi');
+  const { look, caps, comic } = useComicLook(project);
+  const scale = comic.export.pngScale;
+  const full = await renderPage(page, project, { getImage, scale, upper: caps, look, pageNo: pageIndex + 1 });
+  const c = panelCrop(slot.box, scale, PAGE.width, PAGE.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = c.sw;
+  canvas.height = c.sh;
+  canvas.getContext('2d').drawImage(full, c.sx, c.sy, c.sw, c.sh, 0, 0, c.sw, c.sh);
+  full.width = full.height = 0;
+  return { blob: await toBlob(canvas, 'image/png'), name: panelFileName(comic.export.filename, project.name, pageIndex + 1, panelIndex + 1, 'png') };
+}
+
+export async function downloadPanelPNG(project, pageIndex, panelIndex) {
+  const f = await panelImageFile(project, pageIndex, panelIndex);
+  downloadBlob(f.blob, f.name);
+}
+
 export async function downloadPagePNG(project, pageIndex) {
   const f = await pageImageFile(project, pageIndex);
   downloadBlob(f.blob, f.name);
@@ -76,10 +100,27 @@ export async function pdfFile(project) {
   const { look, caps, comic } = useComicLook(project);
   // the PDF page matches the comic page preset (A4 portrait by default)
   const { format, orientation } = pdfFormat(normalizeProjectPage(project.page)?.preset ?? comic.page.preset);
+  const quality = pdfJpegQuality(comic);
+  const render = (i) => renderPage(pages[i], project, { getImage, scale: 1, upper: caps, look, pageNo: i + 1 });
+  // print bleed / two-page spreads (Eksport); without them the original single-page layout below
+  const count = pages.length + (comic.export.cover ? 1 : 0);
+  const sheets = pdfSheets({ pdf: { format, orientation }, bleed: comic.export.bleed, spread: comic.export.spread, margin: comic.export.pdfMargin, aspect: PAGE.height / PAGE.width, items: count });
+  if (sheets) {
+    const doc = new JsPDF({ unit: 'mm', format: sheets.format, orientation: sheets.orientation });
+    for (let k = 0; k < sheets.sheets.length; k++) {
+      if (k) doc.addPage(sheets.format, sheets.orientation);
+      doc.setFillColor(look.bg); // the page background reaches into the bleed
+      for (const f of sheets.sheets[k].fill) doc.rect(f.x, f.y, f.w, f.h, 'F');
+      for (const s of sheets.sheets[k].slots) {
+        const canvas = comic.export.cover && s.item === 0 ? await renderCover(project, look) : await render(s.item - (comic.export.cover ? 1 : 0));
+        doc.addImage(canvas.toDataURL('image/jpeg', quality), 'JPEG', s.x, s.y, s.w, s.h);
+      }
+    }
+    return { blob: doc.output('blob'), name: exportFileName(comic.export.filename, { name: project.name }, 'pdf') };
+  }
   const doc = new JsPDF({ unit: 'mm', format, orientation });
   // keep the comic page aspect; margin 0 = full width from the top (the original placement)
   const at = pdfPlacement(doc.internal.pageSize.getWidth(), doc.internal.pageSize.getHeight(), comic.export.pdfMargin, PAGE.height / PAGE.width);
-  const quality = pdfJpegQuality(comic);
   let first = true;
   const add = (canvas) => {
     if (!first) doc.addPage(format, orientation);

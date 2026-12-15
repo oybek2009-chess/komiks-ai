@@ -18,7 +18,8 @@ import { projectSettings } from '../core/projectopts.js';
 import { openProjectSettings } from './projectSettings.js';
 import { confirmPuter } from './puterConsent.js';
 import { confirmDialog, toast } from './dialogs.js';
-import { downloadPagePNG, downloadPDF, withBusy } from '../export/export.js';
+import { downloadPagePNG, downloadPanelPNG, downloadPDF, withBusy } from '../export/export.js';
+import { panelPlace } from '../core/pdfsheets.js';
 import { mountBubble, mountConnectors, mountSfx, openPanelEditor, closePanelEditors } from './bubbleEditor.js';
 import { el, chipGroup, projectScreen, takeAutoStart, projectChanged, subline, trackWrite, reducedMotion } from './common.js';
 import { reviewState } from '../core/uihelpers.js';
@@ -278,6 +279,7 @@ export async function render(container, ctx) {
           { label: 'Tartibda oldinga', disabled: !m.earlier, run: () => editor.setPages(m.earlier) },
           { label: 'Tartibda keyinga', disabled: !m.later, run: () => editor.setPages(m.later) },
           { label: "O'zgartirib qayta chizish", run: () => openChangeDialog((text) => run('images', [panel.id], { [panel.id]: text })) },
+          { label: 'Shu kadrni PNG yuklab olish', disabled: !panelPlace(project, panel.id), run: () => { const at = panelPlace(project, panel.id); if (at) runExport(busyTarget(btn), () => downloadPanelPNG(project, at.page, at.panel)); } },
         ]);
       };
       return btn;
