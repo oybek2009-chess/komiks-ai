@@ -10,6 +10,7 @@ const NO_WRITING = 'Pure artwork, no lettering, no signature, no watermark.';
 // The app draws the panel frame and all lettering itself: the model paints one picture only.
 const ONE_PICTURE = 'One single full-bleed illustration filling the whole frame edge to edge: no frames, no borders, no inset pictures, no split screen, no page layout, no text anywhere.';
 const SINGLE_FIGURE = 'Single figure, no duplicates, no twins, no reflection copies.';
+const DETAIL = 'Highly detailed, professional comic illustration: crisp clean line work, well-defined faces, hands and eyes, rich textures, detailed background, sharp focus.';
 const ONLY_PROPS = 'Show only the props named in the scene, nothing extra in their hands.';
 const KINDS = new Set(['speech', 'thought', 'shout', 'narration', 'caption']);
 export const SHOTS = ['extreme-close-up', 'close-up', 'medium', 'wide', 'establishing', 'over-the-shoulder', 'low-angle', 'high-angle', 'dutch-angle'];
@@ -275,7 +276,7 @@ const lookOf = (c) => sanitizeScene(characterLook(c)).replace(/[.\s]+$/, '');
 export function buildImagePrompt(panel, project) {
   const chars = (panel.characterIds ?? [])
     .map((id) => (project.characters ?? []).find((x) => x.id === id)).filter(Boolean);
-  const parts = [WORDLESS, `Style: ${stylePrompt(project.style)}.`, ONE_PICTURE];
+  const parts = [WORDLESS, `Style: ${stylePrompt(project.style)}.`, DETAIL, ONE_PICTURE];
   if (chars.length) {
     const people = chars.length === 1 ? lookOf(chars[0]) : chars.map((c, i) => `(${i + 1}) ${lookOf(c)}`).join('; ');
     parts.push(`The image shows exactly ${peopleCount(chars.length)}: ${people}.`);

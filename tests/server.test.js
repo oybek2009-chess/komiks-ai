@@ -198,3 +198,8 @@ test('image: a non-image body from the pollinations route is a server error', as
     : new Response('<html/>', { status: 200, headers: { 'content-type': 'text/html' } })));
   await assert.rejects(server.generateImage('draw', { settings, rect }), (e) => e instanceof ProviderError && e.kind === 'server');
 });
+
+test('server: /cf/image gets steps from the image quality setting', async () => {
+  const { CF_STEPS } = await import('../js/ai/providers/server.js');
+  assert.deepEqual(CF_STEPS, { fast: 4, balanced: 6, best: 8 });
+});

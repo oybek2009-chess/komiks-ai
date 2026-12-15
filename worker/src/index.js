@@ -300,7 +300,9 @@ async function cfImage(body, env, cors) {
   if (!env?.AI || typeof env.AI.run !== 'function') return json({ error: 'unavailable' }, 501, cors);
   const { prompt } = body; // flux-1-schnell on Workers AI rejects a seed field
   if (typeof prompt !== 'string' || !prompt.trim()) return json({ error: 'prompt' }, 400, cors);
-  const input = { prompt: prompt.slice(0, CF_MAX_PROMPT), steps: 4 };
+  // steps 1..8 (more steps = more detail, more neurons); anything else falls back to 4
+  const steps = Number.isInteger(body.steps) ? Math.min(8, Math.max(1, body.steps)) : 4;
+  const input = { prompt: prompt.slice(0, CF_MAX_PROMPT), steps };
   let out;
   try {
     out = await env.AI.run(CF_IMAGE_MODEL, input);

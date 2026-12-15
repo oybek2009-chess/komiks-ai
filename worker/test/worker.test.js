@@ -462,3 +462,10 @@ test('cf image: same origin and method protections as the other routes', async (
   const get = await worker.fetch(new Request('https://w.example/cf/image', { headers: { Origin: ORIGIN } }), e);
   assert.equal(get.status, 405);
 });
+
+test('cf image: steps from the body are clamped to 1..8, bad values give 4', async () => {
+  const seen = [];
+  const e = aiEnv(async (_m, input) => { seen.push(input.steps); return { image: btoa('jpg') }; });
+  for (const steps of [6, 20, 0, 'x', 2.5]) await postEnv(e, '/cf/image', { prompt: 'p', steps });
+  assert.deepEqual(seen, [6, 8, 1, 4, 4]);
+});

@@ -1,6 +1,10 @@
 import { DEFAULTS } from '../../core/defaults.js';
 import { imageSizeFor } from '../../core/layout.js';
 import { ProviderError } from '../errors.js';
+
+// Workers AI flux-schnell steps per "Rasm sifati": more steps draw finer detail but use more of the
+// free daily allocation (about 175 / 130 / 105 square images a day).
+export const CF_STEPS = { fast: 4, balanced: 6, best: 8 };
 import { request, blocked, readJson, readImage } from './http.js';
 import { buildTextBody, parseText, buildImageBody, parseImage } from './gemini.js';
 
@@ -76,7 +80,7 @@ export default {
   async generateImage(prompt, { settings, refs = [], rect, seed, signal } = {}) {
     const cfBody = () => {
       const { width, height } = imageSizeFor(rect, 'pollinations');
-      const body = { prompt, width, height };
+      const body = { prompt, width, height, steps: CF_STEPS[settings?.comic?.gen?.quality] ?? CF_STEPS.balanced };
       if (seed != null) body.seed = seed;
       return body;
     };
