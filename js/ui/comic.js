@@ -14,6 +14,8 @@ import { PROVIDERS } from '../ai/providers/index.js';
 import { getImage, saveImage, saveProject, imageURL, sweepOrphanImagesSoon } from '../store/db.js';
 import { loadSettings } from '../store/settings.js';
 import { confirmPaidFor, imageCheckerFor, switchToast } from './aiRun.js';
+import { projectSettings } from '../core/projectopts.js';
+import { openProjectSettings } from './projectSettings.js';
 import { confirmPuter } from './puterConsent.js';
 import { confirmDialog, toast } from './dialogs.js';
 import { downloadPagePNG, downloadPDF, withBusy } from '../export/export.js';
@@ -62,10 +64,12 @@ export async function render(container, ctx) {
     const big = el('button', { className: 'primary big', textContent: 'Generatsiya', onclick: () => run('all') });
     const pdf = el('button', { type: 'button', textContent: 'PDF yuklab olish' });
     pdf.onclick = () => runExport(pdf, () => downloadPDF(project));
+    const ownSettings = el('button', { type: 'button', textContent: 'Loyiha sozlamalari' });
+    ownSettings.onclick = async () => { setMenu(false); if (!locked() && await openProjectSettings(project, loadSettings())) { await save.now(); if (!disposed) { drawPageSet(); draw(); } } };
 
     const sharing = shareControls(project, runExport); // O'qish, HTML file, Ulashish
     // Overflow menu (disclosure) with the secondary actions.
-    const menu = el('div', { className: 'menu', id: 'comic-more', hidden: true }, pdf, ...sharing.menu, actions);
+    const menu = el('div', { className: 'menu', id: 'comic-more', hidden: true }, pdf, ...sharing.menu, ownSettings, actions);
     const more = iconButton('more', 'Boshqa amallar');
     more.setAttribute('aria-expanded', 'false');
     more.setAttribute('aria-controls', 'comic-more');
@@ -351,7 +355,7 @@ export async function render(container, ctx) {
     // changes (optional): panel id -> the user's words for that redraw (O'zgartirib qayta chizish)
     async function run(mode, panelIds, changes) {
       if (locked()) return;
-      const settings = loadSettings();
+      const settings = projectSettings(loadSettings(), project); // "Loyiha sozlamalari"
       if (!panelIds) {
         const plan = confirmPlan(project, settings, PROVIDERS, mode);
         if (!(await confirmDialog(TITLES[mode], plan.message, 'Boshlash', { danger: false }))) return;

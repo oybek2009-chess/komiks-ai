@@ -7,6 +7,7 @@ import { autoCheck } from '../core/genopts.js';
 import { blobToB64 } from '../ai/providers/http.js';
 import { checkJpeg } from '../ai/providers/refimage.js';
 import { switchMessage } from '../ai/routes.js';
+import { projectSettings } from '../core/projectopts.js';
 
 // Toast when the chain moves on, e.g. "Cloudflare limiti tugadi — Pollinations orqali davom etyapti (sekinroq)".
 export const switchToast = (from, to, err) => toast(switchMessage(from, to, err));
@@ -30,13 +31,13 @@ export function makeChain(settings, { onSwitch } = {}) {
 
 // Shared AI-call pattern: loads settings, builds a chain (with a default switch toast),
 // disables/relabels the button while fn(settings, chain) runs, toasts Uzbek errors, restores.
-// Resolves with fn's value, or undefined on failure.
-export async function runAi(button, busyLabel, fn) {
+// Resolves with fn's value, or undefined on failure. project: its "Loyiha sozlamalari" apply.
+export async function runAi(button, busyLabel, fn, project = null) {
   const label = button.textContent;
   button.disabled = true;
   button.textContent = busyLabel;
   try {
-    const settings = loadSettings();
+    const settings = projectSettings(loadSettings(), project);
     const chain = makeChain(settings, { onSwitch: switchToast });
     return await fn(settings, chain);
   } catch (e) {

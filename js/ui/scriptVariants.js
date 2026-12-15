@@ -37,7 +37,7 @@ export function mountVariants(project, { onPick }) {
   button.onclick = async () => {
     if (!project.idea?.trim()) { toast("Avval g'oyani yozing", 'error'); return; }
     const list = await runAi(button, `Yozilmoqda (${VARIANT_COUNT})...`, (settings, chain) =>
-      scriptVariants(project, { settings, chain, story: projectStory(settings.comic.story, project) }));
+      scriptVariants(project, { settings, chain, story: projectStory(settings.comic.story, project) }), project);
     if (list) show(list);
   };
   return { button, box };

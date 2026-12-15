@@ -40,12 +40,16 @@ export function dialogueLines(story) {
 
 // The story options a project's prompts use: the settings ("Ssenariy va g'oya"), the tone and
 // audience a template chose for this project (project.story), and the summary of the previous
-// part for a sequel (previous). Bad project values are ignored.
+// part for a sequel (previous). "Loyiha sozlamalari" (project.overrides) win over the template.
+// Bad project values are ignored.
 export function projectStory(story, project) {
-  const own = project?.story && typeof project.story === 'object' ? project.story : {};
+  const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+  const o = obj(project?.overrides);
+  const own = { ...obj(project?.story), ...(o.tone ? { tone: o.tone } : {}), ...(o.audience ? { audience: o.audience } : {}) };
   const out = { ...story };
   if (STORY.tone.includes(own.tone)) out.tone = own.tone;
   if (STORY.audience.includes(own.audience)) out.audience = own.audience;
+  if (STORY.dialogue.includes(o.dialogue)) out.dialogue = o.dialogue;
   const prev = typeof project?.sequelSummary === 'string' ? project.sequelSummary.trim() : '';
   if (prev) out.previous = prev;
   return out;

@@ -12,6 +12,7 @@ import { iconButton, busyTarget } from './icons.js';
 import { attachIdeaAssist } from './ideaAssist.js';
 import { micButton } from './voice.js';
 import { createSequel, translateCopy } from './projectActions.js';
+import { openProjectSettings } from './projectSettings.js';
 import { TEMPLATES, TONE_LABELS, AUDIENCE_LABELS } from '../core/templates.js';
 
 function dataUrlToBlob(url) {
@@ -77,6 +78,7 @@ export async function render(container, ctx) {
       el('button', { className: 'primary pin-open', textContent: 'Ochish', onclick: open }),
       el('div', { className: 'pin-tools' },
         iconButton('copy', 'Nusxa', { className: 'light', onclick: () => duplicate(p.id) }),
+        iconButton('sliders', 'Loyiha sozlamalari', { className: 'light', onclick: () => projectSettings(p.id) }),
         iconButton('sequel', 'Davomini yaratish', { className: 'light', onclick: (e) => createSequel(p.id, e.currentTarget, ctx) }),
         iconButton('globe', 'Tarjima qilish', { className: 'light', onclick: (e) => translateCopy(p.id, e.currentTarget, refresh) }),
         exp,
@@ -87,6 +89,16 @@ export async function render(container, ctx) {
         el('span', { className: 'pin-index', textContent: `/${String(i + 1).padStart(2, '0')}`, ariaHidden: 'true' }),
         el('h3', { textContent: p.name }),
         el('p', { className: 'muted', textContent: `${p.pageCount} sahifa / ${p.panelCount} panel / ${new Date(p.updatedAt).toLocaleString('uz')}` })));
+  }
+
+  // "Loyiha sozlamalari": overrides of the global settings for this project only
+  async function projectSettings(id) {
+    const full = await getProject(id);
+    if (!full) { toast('Loyiha topilmadi', 'error'); return; }
+    if (!(await openProjectSettings(full, loadSettings()))) return;
+    await saveProject(full);
+    toast('Loyiha sozlamalari saqlandi', 'ok');
+    await refresh();
   }
 
   async function refresh() {

@@ -64,7 +64,7 @@ export function render(container, ctx) {
         const out = cleanScript(value); // the AI's markdown in the clean format
         await updateProject(project.id, (p) => setScript(p, out));
         return out;
-      });
+      }, project);
       if (text !== undefined && !save.isDisposed()) { project.script = text; scriptField.showView(true); updateNext(); }
     };
 
