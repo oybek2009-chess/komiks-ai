@@ -135,14 +135,17 @@ export async function generateComic(project, opts = {}) {
       } catch (e) {
         if (isAbort(e) || signal?.aborted) throw e;
         const message = e?.message ?? String(e);
-        for (let r = t; r < targets.length; r++) {
+        // Only stop when every provider is spent; a refused prompt fails just its own panel.
+        const stop = chain.allExhausted();
+        const last = stop ? targets.length : t + 1;
+        for (let r = t; r < last; r++) {
           targets[r].panel.status = 'error';
           targets[r].panel.error = message;
           failed++;
         }
         await saveProject(project);
         progress('images', done, total, null, message);
-        break;
+        if (stop) break;
       }
     }
     return { project, failed };

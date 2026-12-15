@@ -280,3 +280,24 @@ test('dynamic default: pages of 2..6 panels with assigned dynamic templates; ima
   const slot = pageSlots(project.pages[0].template)[0];
   assert.deepEqual(call.opts.rect, slot.box);
 });
+
+// Fake whose image call refuses any prompt matching `re` (blocked never exhausts a provider).
+function refusing(id, re, opts = {}) {
+  const p = fake(id, opts);
+  const orig = p.generateImage;
+  p.generateImage = async (prompt, o) => {
+    if (re.test(prompt)) { p.calls.push({ prompt, opts: o }); throw err(id, 'blocked'); }
+    return orig.call(p, prompt, o);
+  };
+  return p;
+}
+
+test('one blocked panel is marked error and the run continues', async () => {
+  const e = env({ providers: [refusing('gemini', /scene 2\b/, { paid: true }), refusing('pollinations', /scene 2\b/)] });
+  const { project, failed } = await generateComic(e.project, e.opts);
+  const ps = allPanels(project);
+  assert.equal(failed, 1);
+  assert.deepEqual(ps.map((p) => p.status), ['done', 'error', 'done', 'done', 'done']);
+  assert.ok(ps[1].error);
+  assert.deepEqual(ps.map((p) => p.provider ?? null), ['gemini', null, 'gemini', 'gemini', 'gemini']);
+});

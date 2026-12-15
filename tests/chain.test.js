@@ -160,3 +160,12 @@ test('concurrent quota: second run does not retry after first exhausts', async (
   assert.equal(rb.provider, 'openai');
   assert.equal(calls.filter((c) => c === 'gemini').length, 3);
 });
+
+test('allExhausted: false while any configured provider is left, true once all are spent', async () => {
+  const { chain } = setup({ providers: [fake('gemini'), fake('openai', { configured: false }), fake('pollinations', { paid: false })] });
+  assert.equal(chain.allExhausted(), false);
+  await assert.rejects(chain.run('image', async (p) => { throw err(p.id, 'blocked'); }));
+  assert.equal(chain.allExhausted(), false); // blocked is per-prompt, providers stay usable
+  await assert.rejects(chain.run('image', async (p) => { throw err(p.id, 'auth'); }));
+  assert.equal(chain.allExhausted(), true); // unconfigured openai does not count
+});

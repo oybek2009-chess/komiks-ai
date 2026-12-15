@@ -54,5 +54,8 @@ export function createChain({ providers, order, settings, confirmPaid, onSwitch 
     throw out;
   }
 
-  return { run, exhausted };
+  // True once no configured provider is left to try (blocked/badrequest never exhaust one).
+  const allExhausted = () => ids.every((id) => exhausted.has(id) || !byId.get(id).isConfigured(settings));
+
+  return { run, exhausted, allExhausted };
 }
