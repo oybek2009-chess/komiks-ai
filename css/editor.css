@@ -17,6 +17,7 @@
 .bubble:hover .rot-handle, .sfx:hover .rot-handle, .dragging .rot-handle { opacity: 1; }
 .bubble.can-rotate, .sfx.can-rotate { transform-origin: 50% 50%; }
 @media (hover: none) {
-  .rot-handle { opacity: 1; width: 24px; height: 24px; margin-left: -12px; top: -10px; }
+  .rot-handle { opacity: 0; pointer-events: none; width: 24px; height: 24px; margin-left: -12px; top: -10px; }
+  .active > .rot-handle, .dragging .rot-handle { opacity: 1; pointer-events: auto; }
 }
 .panel.framing .rot-handle { display: none; }

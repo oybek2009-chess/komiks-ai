@@ -153,7 +153,8 @@ html:has(body.has-actionbar) { scroll-padding-bottom: 104px; }
 .bubble:hover .bubble-handle { opacity: 1; }
 /* touch: no hover, so the resize handle is always shown and big enough for a finger */
 @media (hover: none) {
-  .bubble-handle { opacity: 1; width: 24px; height: 24px; right: -10px; bottom: -10px; }
+  .bubble-handle { width: 24px; height: 24px; right: -10px; bottom: -10px; opacity: 0; pointer-events: none; }
+  .active > .bubble-handle { opacity: 1; pointer-events: auto; }
 }
 
 .actionbar {

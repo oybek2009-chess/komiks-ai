@@ -77,6 +77,10 @@
 .dialog h2:not(:first-child) { margin-top: 24px; }
 .dialog p { white-space: pre-line; color: var(--text); margin: 0 0 8px; }
 .dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; flex-wrap: wrap; }
+@media (max-width: 520px) {
+  .dialog .actions { flex-direction: column-reverse; align-items: stretch; }
+  .dialog .actions > button { width: 100%; }
+}
 .dialog .add-line { margin-top: 12px; }
 .lines { display: grid; gap: 10px; }
 .line { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); background: var(--surface); }

@@ -53,8 +53,21 @@ export function bubbleSvg(layout) {
 // constrain(d) -> box keeps it inside the panel polygon (panelfit.js).
 // snap: { xs, ys } edge lines (fractions) a dragged edge snaps to within SNAP_PX.
 // Captions and narration also get a rotate handle (d.rot, drawn the same by render.js).
+// Touch screens have no hover: the tapped bubble/SFX becomes "active" and only it shows its handles.
+let activeWatch = false;
+function watchActive() {
+  if (activeWatch || typeof document === 'undefined') return;
+  activeWatch = true;
+  document.addEventListener('pointerdown', (e) => {
+    const hit = e.target?.closest?.('.bubble, .sfx') ?? null;
+    for (const x of document.querySelectorAll('.bubble.active, .sfx.active')) if (x !== hit) x.classList.remove('active');
+    hit?.classList.add('active');
+  }, true);
+}
+
 export function mountBubble(panelEl, d, rect, { isLocked, onChange, onMove = () => {}, upper = false, style, constrain = () => ({}), snap = null }) {
   const box = el('div', { className: 'bubble' });
+  watchActive();
   const handle = el('div', { className: 'bubble-handle', title: "O'lchamini o'zgartirish" });
   box.append(handle);
 
@@ -127,6 +140,7 @@ export function sfxSvg(l) {
 export function mountSfx(panelEl, s, rect, { isLocked, onChange, constrain = (v) => v, look = {}, snap = null }) {
   const box = el('div', { className: 'sfx' });
   box.setAttribute('aria-label', `Ovoz effekti: ${s.text}`);
+  watchActive();
   const handle = el('div', { className: 'bubble-handle', title: "O'lchamini o'zgartirish" });
   box.append(handle);
   function draw() {
