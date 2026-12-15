@@ -9,9 +9,11 @@ import { uid } from './project.js';
 import { DEFAULTS } from './defaults.js';
 import { cleanScript } from './scriptdoc.js';
 import { genRetries, layoutAllow, normalizeComicSettings } from './comicsettings.js';
-import { textTemperature, imageConcurrency, imageExtras, lockSeed } from './genopts.js';
+import { textTemperature, imageConcurrency, imageExtras, lockSeed, autoCheck } from './genopts.js';
 import { projectStory } from '../ai/storyprompt.js';
 import { applyChapters } from './chapters.js';
+import { ensureIdentities } from '../ai/identitygen.js';
+import { checkedDraw } from './imagecheck.js';
 
 const DYNAMIC_DEFAULT = 'dyn';
 const NEED_INPUT = "Ssenariy yoki g'oya kiriting";
@@ -62,6 +64,7 @@ export async function generateComic(project, opts = {}) {
     settings = {}, providers = PROVIDERS, saveImage, loadImage, saveProject,
     confirmPaid = async () => true, confirmConsent, onProgress = () => {}, signal, mode = 'all', panelIds, sleep,
     changes = {}, // panel id -> the user's words for this redraw (O'zgartirib qayta chizish)
+    checkImage, // (blob, question, { signal }) -> answer text: "Rasmni avtomatik tekshirish"
   } = opts;
   const list = Array.isArray(providers) ? providers : Object.values(providers);
   const order = settings.order ?? FALLBACK_ORDER;
@@ -72,6 +75,7 @@ export async function generateComic(project, opts = {}) {
   const chapters = (panels, script) => (story.chapters ? applyChapters(panels, script) : panels.map((x) => { delete x.chapter; return x; }));
   const extras = imageExtras(settings.comic); // style details and "Avoid:" words of every image prompt
   const temperature = textTemperature(settings.comic);
+  const checking = autoCheck(settings.comic) && typeof checkImage === 'function';
 
   const targetedOnly = Array.isArray(panelIds);
   const imagesOnly = targetedOnly || mode === 'missing' || mode === 'images' || mode === 'allOneProvider';
@@ -128,8 +132,6 @@ export async function generateComic(project, opts = {}) {
     }
 
     await translateCharacters();
-    if (!targetedOnly) await makeSheets();
-
     const targets = [];
     let seq = 0; // the panel's place in the whole comic (locked seeds)
     for (const page of project.pages) {
@@ -139,11 +141,23 @@ export async function generateComic(project, opts = {}) {
         seq++;
       });
     }
+    await giveIdentities(targets);
+    if (!targetedOnly) await makeSheets();
+
     const locked = lockSeed(settings.comic);
 
     const total = targets.length;
     let done = 0;
     let failed = 0;
+    let redrawn = 0; // panels the automatic check had drawn once more
+    let checkOff = false; // the check route ran out of quota: the rest of the run is not checked
+    const note = () => (checking ? `Tekshiruv: ${redrawn} ta kadr qayta chizildi` : '');
+    const checkOnce = async (blob, question) => {
+      try { return await checkImage(blob, question, { signal }); } catch (e) {
+        if (e?.kind === 'quota' || e?.rateLimited) checkOff = true;
+        throw e;
+      }
+    };
     progress('images', 0, total, null, '');
     // Panels are drawn by `imageConcurrency` workers (1 = one after another, as always). Each
     // takes the next target; once every provider is spent, the targets not started fail.
@@ -165,17 +179,25 @@ export async function generateComic(project, opts = {}) {
         // "Seed'ni qulflash": the seed follows the panel's place, so a regenerated comic repeats it
         const own = locked ? (seedFromId(project.id) + targets[t].seq * 7919) % 2147483647 : seedFromId(panel.id);
         const seed = chars.find((c) => c.seed != null)?.seed ?? own;
-        const prompt = buildImagePrompt(panel, project, extras, changes?.[panel.id]);
-        let attempt = 0;
-        let out;
-        for (;;) {
-          try {
-            out = await chain.run('image', (p) => p.generateImage(prompt, { settings, refs, rect, seed, signal }));
-            break;
-          } catch (err) {
-            if (isAbort(err) || signal?.aborted || chain.allExhausted() || attempt >= retries) throw err;
-            attempt++;
+        // emphasis: the stronger lines of an automatic-check redraw (a new seed for it too)
+        const drawImage = async (emphasis) => {
+          const prompt = buildImagePrompt(panel, project, extras, changes?.[panel.id], emphasis);
+          const s = emphasis.length ? (seed + 1) % 2147483647 : seed;
+          for (let attempt = 0; ; attempt++) {
+            try {
+              return await chain.run('image', (p) => p.generateImage(prompt, { settings, refs, rect, seed: s, signal }));
+            } catch (err) {
+              if (isAbort(err) || signal?.aborted || chain.allExhausted() || attempt >= retries) throw err;
+            }
           }
+        };
+        let out, checked;
+        if (checking && !checkOff) {
+          ({ out, checked } = await checkedDraw({ draw: drawImage, check: checkOnce, expected: chars.length }));
+          if (checked === 'redrawn') redrawn++;
+        } else {
+          out = await drawImage([]);
+          checked = checking ? 'skipped' : undefined;
         }
         const { value, provider } = out;
         panel.imageId = await saveImage(value);
@@ -183,9 +205,10 @@ export async function generateComic(project, opts = {}) {
         panel.status = 'done';
         panel.error = null;
         delete panel.frame; // a new picture starts from the auto frame again
+        if (checked) panel.checked = checked; else delete panel.checked;
         await saveProject(project);
         done++;
-        progress('images', done, total, provider, '');
+        progress('images', done, total, provider, note());
       } catch (e) {
         if (isAbort(e) || signal?.aborted) throw e;
         const message = e?.message ?? String(e);
@@ -270,6 +293,18 @@ export async function generateComic(project, opts = {}) {
         if (isAbort(e) || signal?.aborted) throw e;
       }
     }
+    if (changed) await saveProject(project);
+  }
+
+  // Fixed identities for the characters and locations about to be drawn (once; see identitygen.js).
+  async function giveIdentities(targets) {
+    const used = new Set(targets.flatMap((t) => t.panel.characterIds ?? []));
+    const places = new Set(targets.map((t) => t.panel.locationId).filter(Boolean));
+    const chars = (project.characters ?? []).filter((c) => used.has(c.id) || (!targetedOnly && !c.refImageId));
+    const locs = (project.locations ?? []).filter((l) => places.has(l.id));
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const changed = await ensureIdentities(project, chars, locs, async (prompt) =>
+      (await chain.run('text', (p) => p.generateText(prompt, { settings, json: true, signal }))).value);
     if (changed) await saveProject(project);
   }
 

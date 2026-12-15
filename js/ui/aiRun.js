@@ -3,6 +3,9 @@ import { PROVIDERS } from '../ai/providers/index.js';
 import { confirmDialog, toast } from './dialogs.js';
 import { loadSettings } from '../store/settings.js';
 import { confirmPuter } from './puterConsent.js';
+import { autoCheck } from '../core/genopts.js';
+import { blobToB64 } from '../ai/providers/http.js';
+import { checkJpeg } from '../ai/providers/refimage.js';
 
 export function confirmPaidFor(settings) {
   return (p) => (settings.askBeforePaid
@@ -39,4 +42,12 @@ export async function runAi(button, busyLabel, fn) {
     button.disabled = false;
     button.textContent = label;
   }
+}
+
+// "Rasmni avtomatik tekshirish": (blob, question, { signal }) -> answer, through the Komiks
+// server's free /cf/check route with a small JPEG; undefined when the setting is off.
+export function imageCheckerFor(settings) {
+  if (!autoCheck(settings.comic) || !PROVIDERS.server.isConfigured(settings)) return undefined;
+  return async (blob, question, { signal } = {}) =>
+    PROVIDERS.server.checkImage(await blobToB64(await checkJpeg(blob)), question, { settings, signal });
 }

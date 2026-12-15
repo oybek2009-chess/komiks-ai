@@ -22,3 +22,6 @@ export function imageExtras(comic) {
 }
 
 export const lockSeed = (comic) => gen(comic).lockSeed;
+
+// "Rasmni avtomatik tekshirish": each new panel image is checked by a free vision model.
+export const autoCheck = (comic) => gen(comic).autoCheck;

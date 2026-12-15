@@ -45,3 +45,14 @@ export async function shrinkRef(blob, { max = REF_MAX, quality = REF_QUALITY } =
 }
 
 export const shrinkRefs = (refs) => Promise.all((refs ?? []).map((r) => shrinkRef(r)));
+
+// Automatic image check: always a JPEG of at most 512 px (the /cf/check route takes JPEG only).
+export async function checkJpeg(blob, max = REF_MAX) {
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const { width, height } = refFitSize(bitmap.width, bitmap.height, max);
+    return await encodeJpeg(bitmap, width, height, 0.8);
+  } finally {
+    bitmap.close?.();
+  }
+}

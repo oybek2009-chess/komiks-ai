@@ -107,4 +107,16 @@ export default {
         return blob;
       });
   },
+
+  // "Rasmni avtomatik tekshirish": a free Workers AI vision model answers a YES/NO question about
+  // a small JPEG (base64, <= 512 px). -> the answer text. A 429 is quota, like the other routes.
+  async checkImage(imageB64, question, { settings, signal } = {}) {
+    try {
+      const data = await readJson(await post(settings, '/cf/check', { image: imageB64, question }, signal), ID);
+      if (typeof data?.answer !== 'string' || !data.answer.trim()) throw blocked(ID, 'no answer');
+      return data.answer;
+    } catch (err) {
+      throw markRateLimited(err);
+    }
+  },
 };

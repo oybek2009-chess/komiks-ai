@@ -7,6 +7,7 @@ ALLOWED_ORIGINS = "https://oybek2009-chess.github.io,http://localhost:5173,http:
 
 # Secret (not stored here): npx wrangler@4 secret put GEMINI_API_KEY
 
-# Workers AI: free image route POST /cf/image (FLUX.1 schnell, ~10k neurons a day)
+# Workers AI (~10k free neurons a day): POST /cf/image (FLUX.1 schnell) and
+# POST /cf/check (@cf/llava-hf/llava-1.5-7b-hf vision, automatic image check)
 [ai]
 binding = "AI"

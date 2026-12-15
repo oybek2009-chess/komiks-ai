@@ -1,5 +1,6 @@
 // Komiks AI proxy: keeps the Gemini key server-side and restores the free
 // Pollinations path (which blocks browser origins but not servers).
+import { cfImage, cfCheck } from './cf.js';
 
 const MAX_BODY = 2 * 1024 * 1024;
 const LIMIT = 60;
@@ -291,33 +292,8 @@ async function pollImage(body, env, cors) {
   return imageResponse(await upstream.arrayBuffer(), type, cors);
 }
 
-// Cloudflare Workers AI (free daily allocation): FLUX.1 schnell, 1024x1024 JPEG; the app crops it
-// to the panel. Size is not a model input. Any AI error (e.g. 4006 daily free allocation used up)
-// is reported as quota so the app moves on to the next route.
-const CF_IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell';
-const CF_MAX_PROMPT = 2048;
-async function cfImage(body, env, cors) {
-  if (!env?.AI || typeof env.AI.run !== 'function') return json({ error: 'unavailable' }, 501, cors);
-  const { prompt } = body; // flux-1-schnell on Workers AI rejects a seed field
-  if (typeof prompt !== 'string' || !prompt.trim()) return json({ error: 'prompt' }, 400, cors);
-  // steps 1..8 (more steps = more detail, more neurons); anything else falls back to 4
-  const steps = Number.isInteger(body.steps) ? Math.min(8, Math.max(1, body.steps)) : 4;
-  const input = { prompt: prompt.slice(0, CF_MAX_PROMPT), steps };
-  let out;
-  try {
-    out = await env.AI.run(CF_IMAGE_MODEL, input);
-  } catch (e) {
-    const msg = String(e?.message ?? e);
-    const quota = /4006|neuron|allocation|limit/i.test(msg);
-    return json({ error: quota ? 'quota' : 'upstream', detail: msg.slice(0, 200) }, quota ? 429 : 502, cors);
-  }
-  if (typeof out?.image !== 'string' || !out.image) return json({ error: 'upstream' }, 502, cors);
-  let bytes;
-  try { bytes = Uint8Array.from(atob(out.image), (c) => c.charCodeAt(0)); } catch { return json({ error: 'upstream' }, 502, cors); }
-  return imageResponse(bytes, 'image/jpeg', cors);
-}
-
 const ROUTES = {
+  '/cf/check': cfCheck,
   '/cf/image': cfImage,
   '/gemini/generate': gemini,
   '/pollinations/text': pollText,

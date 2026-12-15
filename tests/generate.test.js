@@ -20,7 +20,12 @@ function fake(id, { paid = false, configured = true, imageFn, n = 5 } = {}) {
   const p = {
     id, name: id, paid, calls: [], textCalls: [],
     isConfigured: () => configured,
-    async generateText(prompt, opts) { p.textCalls.push({ prompt, opts }); return opts.json ? panelsJson(n) : 'Generated script'; },
+    async generateText(prompt, opts) {
+      p.textCalls.push({ prompt, opts });
+      // fixed identities (made once, on the first draw)
+      if (prompt.startsWith('Write a fixed visual identity')) return JSON.stringify(Object.fromEntries([...prompt.matchAll(/^([CL]\d+):/gm)].map((m) => [m[1], 'short black hair, brown eyes, red jacket'])));
+      return opts.json ? panelsJson(n) : 'Generated script';
+    },
     async generateImage(prompt, opts) {
       p.calls.push({ prompt, opts });
       if (imageFn) return imageFn(id, p.calls.length, opts);

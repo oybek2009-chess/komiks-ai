@@ -39,7 +39,7 @@ export const EXTRA_DEFAULTS = Object.freeze({
   captionStyle: Object.freeze({ font: 'same', size: 'M', style: 'box', italic: true, border: 2 }),
   sfx: Object.freeze({ outline: 'M', font: 'impact', depth: false, max: 'all' }),
   export: Object.freeze({ format: 'png', jpegQuality: 92, pdfMargin: 0, cover: false }),
-  gen: Object.freeze({ temperature: 'auto', concurrency: 1, timeout: 90, styleExtra: '', negative: '', lockSeed: false }),
+  gen: Object.freeze({ temperature: 'auto', concurrency: 1, timeout: 90, styleExtra: '', negative: '', lockSeed: false, autoCheck: false }),
   story: Object.freeze({ ideaLength: '4-5', tone: 'any', audience: 'any', dialogue: 'mid', wordsLimit: false, maxWords: 14, chapters: false }),
 });
 
@@ -114,6 +114,7 @@ export function normalizeExtra(raw) {
       styleExtra: cleanPromptText(g.styleExtra),
       negative: cleanPromptText(g.negative),
       lockSeed: bool(g.lockSeed, D.gen.lockSeed),
+      autoCheck: bool(g.autoCheck, D.gen.autoCheck),
     },
     story: {
       ideaLength: oneOf(y.ideaLength, STORY.ideaLength, D.story.ideaLength),

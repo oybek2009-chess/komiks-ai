@@ -3,6 +3,9 @@ import { placeSfx } from '../core/comicmath.js';
 import { stylePrompt } from '../core/defaults.js';
 import { ideaLength, toneLines, dialogueLines, sequelLines, chapterLines } from './storyprompt.js';
 import { scriptChapters } from '../core/chapters.js';
+import { charIdentity, locIdentity, characterLook, parseVisualDescription } from './identity.js';
+
+export { buildVisualDescriptionPrompt, parseVisualDescription, needsVisual, characterLook } from './identity.js';
 
 const PARSE_ERROR = "AI javobini tushunib bo'lmadi";
 // FLUX has no negative prompt and tends to draw whatever words a prompt names, so image prompts
@@ -288,7 +291,7 @@ function withoutNames(text, characters) {
 
 const COUNT_WORDS = ['', 'one person', 'two people', 'three people', 'four people', 'five people', 'six people'];
 const peopleCount = (n) => COUNT_WORDS[n] ?? `${n} people`;
-const lookOf = (c) => sanitizeScene(characterLook(c)).replace(/[.\s]+$/, '');
+const lookOf = (c) => charIdentity(c) || sanitizeScene(characterLook(c)).replace(/[.\s]+$/, '');
 
 // extras (optional, genopts.imageExtras): { style, avoid } free text from the settings.
 const styleDetails = (extras) => (extras?.style ? [`Style details: ${extras.style}.`] : []);
@@ -312,31 +315,44 @@ export function cleanChange(text) {
     .replace(/[.\s]+$/, '');
 }
 
+// Panel prompts stay within PROMPT_MAX (the image route cuts at 2048). The character and location
+// identities come first, word for word in every panel; when the prompt is too long the scene
+// text is trimmed first.
+export const PROMPT_MAX = 2000;
+function fitPrompt(head, scene, tail) {
+  const join = (s) => [...head, ...(s ? [`Scene: ${s}.`] : []), ...tail].join(' ');
+  const full = join(scene);
+  if (full.length <= PROMPT_MAX) return full;
+  const room = scene.length - (full.length - PROMPT_MAX);
+  const cut = room >= 20 ? scene.slice(0, room + 1).replace(/\s+\S*$/, '').replace(/[\s,;:.]+$/, '') : '';
+  const out = join(cut);
+  return out.length <= PROMPT_MAX ? out : out.slice(0, PROMPT_MAX).replace(/\s+\S*$/, '');
+}
+
 // change (optional): the user's words for this one redraw, added as "Change: ...".
-export function buildImagePrompt(panel, project, extras, change) {
+// emphasis (optional): extra lines put up front, e.g. the failed items of an automatic check.
+export function buildImagePrompt(panel, project, extras, change, emphasis = []) {
   const chars = (panel.characterIds ?? [])
     .map((id) => (project.characters ?? []).find((x) => x.id === id)).filter(Boolean);
-  const parts = [WORDLESS, `Style: ${stylePrompt(project.style)}.`, ...styleDetails(extras), DETAIL, ONE_PICTURE];
+  const head = [WORDLESS, ...emphasis, `Style: ${stylePrompt(project.style)}.`];
   if (chars.length) {
     const people = chars.length === 1 ? lookOf(chars[0]) : chars.map((c, i) => `(${i + 1}) ${lookOf(c)}`).join('; ');
-    parts.push(`The image shows exactly ${peopleCount(chars.length)}: ${people}.`);
-    if (chars.length === 1) parts.push(SINGLE_FIGURE);
+    head.push(`The image shows exactly ${peopleCount(chars.length)}: ${people}.`);
+    if (chars.length === 1) head.push(SINGLE_FIGURE);
   }
+  const loc = (project.locations ?? []).find((l) => l.id === panel.locationId);
+  if (loc) head.push(`Location: ${locIdentity(loc) || sanitizeScene(`${loc.name}${loc.description ? ' - ' + loc.description : ''}`)}.`);
   // panel.scene is the English visual description from the split step; dialogue is never used.
   const scene = withoutNames(sanitizeScene(panel.scene || panel.description || ''), project.characters).replace(/[.\s]+$/, '');
-  if (scene) parts.push(`Scene: ${scene}.`);
-  const loc = (project.locations ?? []).find((l) => l.id === panel.locationId);
-  if (loc) parts.push(`Location: ${sanitizeScene(`${loc.name}${loc.description ? ' - ' + loc.description : ''}`)}.`);
+  const tail = [...styleDetails(extras), DETAIL, ONE_PICTURE];
   // Camera direction from the split step (legacy panels without a shot are unchanged).
-  if (shotPrompt(panel.shot)) parts.push(shotPrompt(panel.shot), DYNAMIC);
+  if (shotPrompt(panel.shot)) tail.push(shotPrompt(panel.shot), DYNAMIC);
   const wanted = cleanChange(change);
-  if (wanted) parts.push(`Change: ${wanted}.`);
-  parts.push('Leave clear empty space in the upper part of the frame.');
-  if (chars.length) parts.push('Keep characters visually consistent.');
-  parts.push(ONLY_PROPS);
-  parts.push(...avoidWords(extras));
-  parts.push(NO_WRITING);
-  return parts.join(' ');
+  if (wanted) tail.push(`Change: ${wanted}.`);
+  tail.push('Leave clear empty space in the upper part of the frame.');
+  if (chars.length) tail.push('Keep characters visually consistent.');
+  tail.push(ONLY_PROPS, ...avoidWords(extras), NO_WRITING);
+  return fitPrompt(head, scene, tail);
 }
 
 // One person only: "sheet"/"turnaround" wording made FLUX draw several different people.
@@ -359,30 +375,4 @@ export function parseAutoCharacters(text, rand = Math.random) {
     out.push({ id: uid(), name, description: look, visual: look, visualSource: look, refImageId: null, seed: 1 + Math.floor(rand() * 999999), auto: true });
   }
   return out;
-}
-
-// Image models ignore Uzbek/Russian, so character descriptions are rewritten into English
-// once (cached on the character as visual + visualSource) and reused by every image prompt.
-const VISUAL_MAX = 400;
-
-export function buildVisualDescriptionPrompt(character) {
-  return 'Rewrite as a concise English visual description of ONE person for an image generator '
-    + '(appearance, clothing, accessories, build, hair). Output only the description.\n\n'
-    + `Name: ${character.name ?? ''}\nDescription: ${character.description ?? ''}`;
-}
-
-export function parseVisualDescription(text) {
-  return String(text ?? '').trim().slice(0, VISUAL_MAX).trim();
-}
-
-// True when there is a description and no visual made from that exact description.
-export function needsVisual(character) {
-  const desc = character.description ?? '';
-  return !!desc.trim() && !(character.visual && character.visualSource === desc);
-}
-
-// What image prompts show for a character: the fresh English visual, else the raw description.
-export function characterLook(character) {
-  const desc = character.description ?? '';
-  return character.visual && character.visualSource === desc ? character.visual : desc;
 }

@@ -95,6 +95,7 @@ export function comicSections({ at, bind, caps, setCaps }) {
       b(slider("So'rov muddati", X.timeout, 's', ...at('gen', 'timeout')), "Javob shu vaqtda kelmasa keyingi xizmatga o'tiladi"),
       b(seg('Xato bo\'lsa qayta urinish', [[0, '0'], [1, '1'], [2, '2'], [3, '3']], ...at('gen', 'retries'))),
       b(toggle("Seed'ni qulflash", ...at('gen', 'lockSeed')), "Komiks qayta yaratilganda kadrlar bir xil seed ketma-ketligini oladi (o'xshash rasmlar)"),
+      b(toggle('Rasmni avtomatik tekshirish', ...at('gen', 'autoCheck')), "Bepul AI har yangi rasmda yozuv, buzilgan qo'l yoki odamlar soni xatosini qidiradi va topsa kadrni bir marta qayta chizadi (bepul kunlik limitdan sarflanadi)"),
       b(toggle("Yangi loyihada avval kadrlarni ko'rib chiqish", ...at('gen', 'review'))),
       b(textField("Uslubga qo'shimcha", ...at('gen', 'styleExtra'), { placeholder: 'masalan: warm golden light, soft pastel colors' }), "Har bir rasm so'roviga qo'shiladi (inglizcha yaxshiroq, 200 belgigacha)"),
       b(textField('Rasmdan chiqarib tashlash', ...at('gen', 'negative'), { placeholder: 'masalan: blur, extra fingers' }), "Rasm so'roviga \"Avoid: ...\" bo'lib qo'shiladi"),
