@@ -1,0 +1,69 @@
+/* "O'qish": the full-screen reader (js/ui/reader.js). It sits under dialogs and toasts. */
+.reader {
+  position: fixed; inset: 0; z-index: 45; display: flex; flex-direction: column;
+  background: #0b0b0b; color: #e8e8e8; color-scheme: dark;
+  --bg: #0b0b0b; --surface: #141414; --surface-2: #1c1c1c; --field: #0f0f0f; --line: #2a2a2a; --text: #e8e8e8; --muted: #8a8a8a;
+  --accent: #d4ff1e; --accent-hover: #e6ff66; --on-accent: #0b0b0b; --ring: #d4ff1e;
+}
+body.reading { overflow: hidden; }
+.reader-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px;
+  border-bottom: 1px solid var(--line); background: #000;
+}
+.reader-bar h2 { flex: 1 1 8em; min-width: 0; margin: 0; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reader-count { font: 700 .8rem/1 var(--mono); font-variant-numeric: tabular-nums; min-width: 4.5em; text-align: center; }
+.reader-voice { display: flex; align-items: center; gap: 6px; }
+.reader-rate { min-height: 40px; padding: 4px 8px; font-family: var(--mono); }
+.reader .icon-btn, .reader .seg .chip { min-width: 40px; min-height: 40px; }
+.reader-stage {
+  position: relative; flex: 1; min-height: 0; overflow: hidden; display: grid; place-items: center;
+  padding: 8px; touch-action: none; user-select: none; container-type: size;
+}
+.reader-stage[hidden], .reader-scroll[hidden] { display: none; }
+.reader-zoom { transform-origin: center; }
+/* the whole page fits the stage: --page-ar is the page's width / height */
+.reader-stage .reader-sheet { width: min(100cqw, 100cqh * var(--page-ar, .707)); }
+.reader-sheet { position: relative; background: #1c1c1c; }
+.reader-sheet canvas { display: block; width: 100%; height: 100%; }
+.reader-stage.zoomed { cursor: grab; }
+.reader-side {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 2;
+  min-width: 44px; min-height: 64px; background: rgba(0,0,0,.55);
+}
+.reader-side.prev { left: 6px; }
+.reader-side.next { right: 6px; }
+.reader-side:disabled { opacity: .25; }
+.reader-stage.zoomed .reader-side { opacity: .35; }
+.reader-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.reader-scroll .reader-sheet { width: 100%; max-width: 900px; margin: 0 auto; }
+.reader-hl {
+  position: absolute; pointer-events: none; border: 3px solid var(--accent); border-radius: 10px;
+  box-shadow: 0 0 0 9999px rgba(0,0,0,.28); transition: all 160ms ease;
+}
+.read-btn { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ---------- phones (375 px): no sideways scroll, 40 px tap targets, wrapping toolbars ---------- */
+.settings-jump { display: none; }
+@media (max-width: 719px) {
+  html, body { overflow-x: hidden; }
+  .settings-index { display: none; }
+  .settings-jump { display: block; width: 100%; min-height: 40px; }
+  .page-head { gap: 6px; }
+  .page-head .seg { flex-wrap: wrap; }
+  .page-set-wrap { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .page-set-wrap > * { flex-wrap: wrap; }
+  .actionbar { flex-wrap: wrap; }
+  .actionbar .read-btn span { display: none; }
+  .seg .chip, .seg.small .chip, .icon-btn, .icon-pill, .page-set-btn, .chip, .settings-index a { min-height: 40px; min-width: 40px; }
+  #nav a.tab, .brand, .link-btn, .idea-dice, .cs-reset, summary, input[type=range], input[type=color] { min-height: 40px; }
+  .link-btn, .idea-dice, .cs-reset { display: inline-flex; align-items: center; }
+  input:is([type=text], [type=search], [type=number], [type=url], [type=password]), select { min-height: 40px; }
+  input[type=checkbox], input[type=radio] { width: 24px; height: 24px; } /* the row/label around it is the 40 px target */
+  .reader-bar { padding: 6px 8px; gap: 6px; }
+  .reader-bar h2 { flex-basis: calc(100% - 140px); order: 0; }
+  .reader-bar .seg { order: 2; }
+  .reader-voice { order: 3; margin-left: auto; }
+  .reader-bar .seg .chip { padding: 6px 7px; letter-spacing: 0; }
+  .reader-rate { padding: 4px; }
+  .reader-side { min-height: 48px; }
+}

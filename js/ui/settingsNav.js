@@ -17,25 +17,31 @@ export function foldable(id, summary, body, { className = 'cs-section', title, d
   return d;
 }
 
-// Sticky index: one jump link per section; the target is opened and scrolled into view.
+// Opens a section and scrolls it into view.
+function jumpTo(id) {
+  const d = document.querySelector(`[data-sid="${id}"]`);
+  if (!d) return;
+  d.hidden = false;
+  d.closest('.settings-card')?.removeAttribute('hidden');
+  d.open = true;
+  d.scrollIntoView({ block: 'start', behavior: document.documentElement.classList.contains('reduce-motion') ? 'auto' : 'smooth' });
+  d.querySelector('summary')?.focus({ preventScroll: true });
+}
+
+// Sticky index: one jump link per section; on phones (CSS) a dropdown with the same sections.
 export function sectionIndex(items) {
   const nav = el('nav', { className: 'settings-index' });
   nav.setAttribute('aria-label', "Sozlamalar bo'limlari");
+  const pick = el('select', { className: 'settings-jump' }, el('option', { value: '', textContent: "Bo'limga o'tish…" }));
+  pick.setAttribute('aria-label', "Sozlamalar bo'limiga o'tish");
+  pick.onchange = () => { const id = pick.value; pick.value = ''; if (id) jumpTo(id); };
   for (const { id, label } of items) {
     const a = el('a', { href: `#s-${id}`, textContent: label });
-    a.onclick = (e) => {
-      e.preventDefault(); // the hash belongs to the router
-      const d = document.querySelector(`[data-sid="${id}"]`);
-      if (!d) return;
-      d.hidden = false;
-      d.closest('.settings-card')?.removeAttribute('hidden');
-      d.open = true;
-      d.scrollIntoView({ block: 'start', behavior: document.documentElement.classList.contains('reduce-motion') ? 'auto' : 'smooth' });
-      d.querySelector('summary')?.focus({ preventScroll: true });
-    };
+    a.onclick = (e) => { e.preventDefault(); jumpTo(id); }; // the hash belongs to the router
     nav.append(a);
+    pick.append(el('option', { value: id, textContent: label }));
   }
-  return nav;
+  return el('div', { className: 'settings-nav' }, nav, pick);
 }
 
 // Filters rows and sections under root; an empty query restores the remembered open states.

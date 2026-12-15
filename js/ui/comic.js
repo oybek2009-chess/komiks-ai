@@ -23,6 +23,7 @@ import { reviewState } from '../core/uihelpers.js';
 import { icon, iconButton, busyTarget } from './icons.js';
 import { createEditor } from './comicEdit.js';
 import { openPanelMenu, openChangeDialog, closePanelMenu } from './panelMenu.js';
+import { shareControls } from './comicShare.js';
 
 const TITLES = {
   all: 'Butun komiksni yaratish?',
@@ -62,8 +63,9 @@ export async function render(container, ctx) {
     const pdf = el('button', { type: 'button', textContent: 'PDF yuklab olish' });
     pdf.onclick = () => runExport(pdf, () => downloadPDF(project));
 
+    const sharing = shareControls(project, runExport); // O'qish, HTML file, Ulashish
     // Overflow menu (disclosure) with the secondary actions.
-    const menu = el('div', { className: 'menu', id: 'comic-more', hidden: true }, pdf, actions);
+    const menu = el('div', { className: 'menu', id: 'comic-more', hidden: true }, pdf, ...sharing.menu, actions);
     const more = iconButton('more', 'Boshqa amallar');
     more.setAttribute('aria-expanded', 'false');
     more.setAttribute('aria-controls', 'comic-more');
@@ -81,6 +83,7 @@ export async function render(container, ctx) {
       document.body.classList.remove('has-actionbar');
       editor.dispose();
       closePanelMenu();
+      sharing.dispose();
     };
 
     // Review mode (Avval kadrlarni ko'rib chiqish): panels are split but not drawn yet.
@@ -131,7 +134,7 @@ export async function render(container, ctx) {
     editor.buttons.setAttribute('aria-label', 'Tahrir tarixi');
 
     root.append(status, banner, el('div', { className: 'page-set-wrap' }, editor.buttons, pageBtn, pageSet), el('div', { className: 'stage-bg' }, pagesBox),
-      el('div', { className: 'actionbar' }, big, progress, wrap));
+      el('div', { className: 'actionbar' }, big, progress, sharing.read, wrap));
 
     const pct = (v, total) => `${(v / total) * 100}%`;
 
@@ -321,6 +324,7 @@ export async function render(container, ctx) {
         el('button', { type: 'button', textContent: a.label, disabled: locked(), onclick: () => { setMenu(false); run(a.mode); } })));
       big.disabled = locked();
       pdf.disabled = locked() || !pages.length;
+      sharing.update(locked());
       editor.baseline();
     }
 

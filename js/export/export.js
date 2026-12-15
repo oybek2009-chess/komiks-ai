@@ -34,13 +34,19 @@ export function downloadBlob(blob, filename) {
 const toBlob = (canvas, type, q) => new Promise((res, rej) =>
   canvas.toBlob((b) => (b ? res(b) : rej(new Error('toBlob'))), type, q));
 
-export async function downloadPagePNG(project, pageIndex) {
+// One page image as { blob, name } (downloaded, or shared with Web Share).
+export async function pageImageFile(project, pageIndex) {
   const page = exportPages(project)[pageIndex];
   if (!page) throw new Error('Sahifa topilmadi');
   const { look, caps, comic } = useComicLook(project);
   const canvas = await renderPage(page, project, { getImage, scale: comic.export.pngScale, upper: caps, look, pageNo: pageIndex + 1 });
   const img = pageImageType(comic); // PNG, or JPEG with its quality
-  downloadBlob(await toBlob(canvas, img.type, img.quality), exportFileName(comic.export.filename, { name: project.name, page: pageIndex + 1 }, img.ext));
+  return { blob: await toBlob(canvas, img.type, img.quality), name: exportFileName(comic.export.filename, { name: project.name, page: pageIndex + 1 }, img.ext) };
+}
+
+export async function downloadPagePNG(project, pageIndex) {
+  const f = await pageImageFile(project, pageIndex);
+  downloadBlob(f.blob, f.name);
 }
 
 let jsPdfPromise = null;
@@ -62,7 +68,8 @@ export function loadJsPdf() {
   return jsPdfPromise;
 }
 
-export async function downloadPDF(project) {
+// The whole comic as a PDF { blob, name }.
+export async function pdfFile(project) {
   const pages = exportPages(project);
   if (!pages.length) throw new Error("Sahifalar yo'q");
   const JsPDF = await loadJsPdf();
@@ -83,7 +90,12 @@ export async function downloadPDF(project) {
   for (let i = 0; i < pages.length; i++) {
     add(await renderPage(pages[i], project, { getImage, scale: 1, upper: caps, look, pageNo: i + 1 }));
   }
-  doc.save(exportFileName(comic.export.filename, { name: project.name }, 'pdf'));
+  return { blob: doc.output('blob'), name: exportFileName(comic.export.filename, { name: project.name }, 'pdf') };
+}
+
+export async function downloadPDF(project) {
+  const f = await pdfFile(project);
+  downloadBlob(f.blob, f.name);
 }
 
 // Cover page canvas: the project title and its first panel picture.
