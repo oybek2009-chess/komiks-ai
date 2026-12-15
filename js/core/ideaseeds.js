@@ -94,12 +94,13 @@ export function saveIdea(idea, storage = globalThis.localStorage) {
   return list;
 }
 
-// Tab writes an idea only when the field is empty or still holds an untouched AI idea;
-// otherwise (and always with Shift) Tab keeps moving focus.
-export function shouldInterceptTab({ value, aiFilled, edited, shift }) {
+// Tab writes an idea when the field is empty, and rerolls an untouched AI idea exactly once
+// (rerolls = Tab rerolls since the field was last empty or edited); after that, and always
+// with Shift, Tab moves focus on. The 🎲 button asks for a new idea any time.
+export function shouldInterceptTab({ value, aiFilled, edited, shift, rerolls = 0 }) {
   if (shift) return false;
   if (!String(value ?? '').trim()) return true;
-  return !!aiFilled && !edited;
+  return !!aiFilled && !edited && rerolls < 1;
 }
 
 // Model output -> plain idea text (no wrapping quotes or "Idea:" label).

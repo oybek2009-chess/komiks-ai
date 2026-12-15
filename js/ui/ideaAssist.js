@@ -5,7 +5,7 @@ import { makeChain } from './aiRun.js';
 import { toast } from './dialogs.js';
 import { el } from './common.js';
 
-const HINT = "Tab — AI g'oya yozadi";
+const HINT = "Tab — AI g'oya yozadi · 🎲 — yangisi";
 const BUSY = "G'OYA YOZILMOQDA…";
 
 const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -19,6 +19,7 @@ export function attachIdeaAssist(textarea, { getLanguage }) {
   let aiFilled = false;
   let edited = false;
   let typing = false;
+  let rerolls = 0; // Tab rerolls of an untouched AI idea (see shouldInterceptTab)
   let pending = null; // AbortController of the running request
   let typer = 0;
 
@@ -101,13 +102,15 @@ export function attachIdeaAssist(textarea, { getLanguage }) {
     if (e.key === 'Escape' && pending) { e.preventDefault(); pending.abort(); return; }
     if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
     if (pending) { if (!e.shiftKey) e.preventDefault(); return; }
-    if (!shouldInterceptTab({ value: textarea.value, aiFilled, edited, shift: e.shiftKey })) return;
+    if (!shouldInterceptTab({ value: textarea.value, aiFilled, edited, shift: e.shiftKey, rerolls })) return;
     e.preventDefault();
+    if (textarea.value.trim()) rerolls++;
     generate();
   });
   textarea.addEventListener('input', (e) => {
     if (typing || !e.isTrusted) return;
     edited = true;
+    rerolls = 0;
     if (!textarea.value.trim()) aiFilled = false;
     showHint();
   });

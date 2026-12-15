@@ -70,15 +70,16 @@ export function imageCount(project, mode, { sheets = true } = {}) {
 
 // Text for the pre-run confirm dialog.
 export function confirmPlan(project, settings, providers, mode) {
+  const replaces = mode === 'all' && (project.pages ?? []).some((pg) => pg.panels?.length);
+  const REPLACE = 'Mavjud kadrlar va rasmlar qayta yaratiladi.';
   if (mode === 'all' && project.reviewBeforeImages) {
-    return { count: 0, paid: null, message: "Ssenariy kadrlarga bo'linadi va shu yerda to'xtaydi: rasmlar keyin chiziladi." };
+    const stop = "Ssenariy kadrlarga bo'linadi va shu yerda to'xtaydi: rasmlar keyin chiziladi.";
+    return { count: 0, paid: null, message: replaces ? `${stop}\n${REPLACE}` : stop };
   }
   const count = imageCount(project, mode);
   const writesScript = mode === 'all' && !project.script?.trim();
   const lines = [writesScript ? `Ssenariy yoziladi va ${count} ta rasm chiziladi.` : `${count} ta rasm chiziladi.`];
-  if (mode === 'all' && (project.pages ?? []).some((pg) => pg.panels?.length)) {
-    lines.push('Mavjud kadrlar va rasmlar qayta yaratiladi.');
-  }
+  if (replaces) lines.push(REPLACE);
   const paid = paidProviderFor(settings, providers, mode);
   if (paid) lines.push(`${paid.name} pullik — taxminan ${count} ta rasm`);
   return { count, message: lines.join('\n'), paid };

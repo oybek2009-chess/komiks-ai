@@ -37,3 +37,12 @@ test('confirmPlan: a run that also writes the script says so', () => {
   const plan = confirmPlan(project, { askBeforePaid: false, order: [] }, {}, 'all');
   assert.match(plan.message, /^Ssenariy yoziladi va 8 ta rasm chiziladi\./);
 });
+
+test('confirmPlan: review mode still warns that existing panels and images are replaced', () => {
+  const base = { script: 's', panelCountTarget: 8, reviewBeforeImages: true, characters: [] };
+  const withPanels = confirmPlan({ ...base, pages: [{ panels: [{ id: 'p' }] }] }, { order: [] }, {}, 'all');
+  assert.match(withPanels.message, /to'xtaydi/);
+  assert.match(withPanels.message, /\nMavjud kadrlar va rasmlar qayta yaratiladi\.$/);
+  const empty = confirmPlan({ ...base, pages: [{ panels: [] }] }, { order: [] }, {}, 'all');
+  assert.doesNotMatch(empty.message, /Mavjud kadrlar/);
+});

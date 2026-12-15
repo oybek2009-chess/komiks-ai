@@ -170,12 +170,17 @@ const byName = (list, name) => {
   return (list ?? []).find((x) => String(x.name).trim().toLowerCase() === n) ?? null;
 };
 
+// A split never yields more panels than asked for (and never more than MAX_PANELS).
+const MAX_PANELS = 24;
 export function parsePanels(text, project) {
   const data = extractJson(text);
   const raw = Array.isArray(data?.panels) ? data.panels : null;
   if (!raw) throw new Error(PARSE_ERROR);
   const panels = [];
+  const target = Number(project.panelCountTarget);
+  const limit = Math.min(MAX_PANELS, Number.isInteger(target) && target > 0 ? target : MAX_PANELS);
   for (const p of raw) {
+    if (panels.length >= limit) break;
     if (!p || typeof p.description !== 'string' || !p.description.trim()) continue;
     const characterIds = [];
     for (const n of Array.isArray(p.characters) ? p.characters : []) {

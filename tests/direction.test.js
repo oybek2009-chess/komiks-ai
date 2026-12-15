@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parsePanels, buildSplitPrompt, buildImagePrompt, SHOTS, shotPrompt } from '../js/ai/prompts.js';
 
 const project = {
-  language: 'uz', style: 'Manga', panelCountTarget: 2, script: 's', locations: [],
+  language: 'uz', style: 'Manga', panelCountTarget: 3, script: 's', locations: [],
   characters: [{ id: 'a', name: 'Aziz', description: 'boy' }, { id: 'b', name: 'Laylo', description: 'girl' }],
 };
 const parse = (panels) => parsePanels(JSON.stringify({ panels }), project);

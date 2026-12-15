@@ -1,5 +1,5 @@
 import { DEFAULTS } from './defaults.js';
-import { isTemplate } from './layout.js';
+import { isTemplate, isDynamic, pageSlots, dynamicVariants, DYNAMIC_COUNTS } from './layout.js';
 import { normalizeSfxList } from './comicmath.js';
 
 const FORMAT = 'komiks-ai/1';
@@ -47,7 +47,10 @@ export function parseProjectFile(text) {
   const images = new Map(Object.entries(data.images));
   for (const v of images.values()) if (typeof v !== 'string' || !DATA_URL.test(v)) throw new Error(BAD);
   const pages = data.project.pages.map(checkPage);
-  const project = { ...data.project, pages, id: uid() };
+  const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  const characters = data.project.characters.filter(isObj);
+  const locations = Array.isArray(data.project.locations) ? data.project.locations.filter(isObj) : [];
+  const project = { ...data.project, pages, characters, locations, id: uid() };
   if (project.defaultTemplate !== undefined && project.defaultTemplate !== 'dyn' && !DEFAULTS.templates.includes(project.defaultTemplate)) {
     project.defaultTemplate = 'dyn';
   }
@@ -59,8 +62,25 @@ function checkPage(pg) {
   if (!pg || typeof pg !== 'object' || Array.isArray(pg) || !Array.isArray(pg.panels) || !isTemplate(pg.template)) throw new Error(BAD);
   const page = { ...pg, panels: pg.panels.map((panel) => {
     if (!panel || typeof panel !== 'object' || Array.isArray(panel)) throw new Error(BAD);
-    return 'sfx' in panel ? { ...panel, sfx: normalizeSfxList(panel.sfx) } : panel;
+    const out = 'sfx' in panel ? { ...panel, sfx: normalizeSfxList(panel.sfx) } : { ...panel };
+    if ('dialogue' in panel) {
+      out.dialogue = (Array.isArray(panel.dialogue) ? panel.dialogue : [])
+        .filter((d) => d && typeof d === 'object' && !Array.isArray(d))
+        .map((d) => ({ ...d, text: d.text == null ? '' : String(d.text) }));
+    }
+    return out;
   }) };
+  page.template = fittingTemplate(page.template, page.panels.length);
   if (page.bg !== 'black') delete page.bg;
   return page;
+}
+
+// A dynamic layout is built for exactly its slot count; a legacy grid holds up to its size.
+// Otherwise: a dynamic layout for that count, else the smallest legacy grid that holds them.
+const LEGACY = DEFAULTS.templates.filter((t) => typeof t === 'number').sort((a, b) => a - b);
+function fittingTemplate(template, count) {
+  const slots = pageSlots(template).length;
+  if (count === 0 || (isDynamic(template) ? count === slots : count <= slots)) return template;
+  if (DYNAMIC_COUNTS.includes(count)) return dynamicVariants(count)[0].id;
+  return LEGACY.find((n) => n >= count) ?? LEGACY[LEGACY.length - 1];
 }

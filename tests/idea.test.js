@@ -64,6 +64,12 @@ test('shouldInterceptTab', () => {
   assert.equal(shouldInterceptTab({ value: 'AI idea', aiFilled: true, edited: false, shift: true }), false);
 });
 
+test('shouldInterceptTab: an untouched AI idea is rerolled by Tab once; the next Tab moves focus on', () => {
+  assert.equal(shouldInterceptTab({ value: 'AI idea', aiFilled: true, edited: false, shift: false, rerolls: 0 }), true);
+  assert.equal(shouldInterceptTab({ value: 'AI idea 2', aiFilled: true, edited: false, shift: false, rerolls: 1 }), false);
+  assert.equal(shouldInterceptTab({ value: '', aiFilled: false, edited: true, shift: false, rerolls: 1 }), true); // emptied: Tab writes again
+});
+
 test('cleanIdea strips quotes, labels and caps length', () => {
   assert.equal(cleanIdea('  "Bir kun Aziz..."  '), 'Bir kun Aziz...');
   assert.equal(cleanIdea("G'oya: Salom dunyo"), 'Salom dunyo');
