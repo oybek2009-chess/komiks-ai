@@ -9,10 +9,9 @@ import { fitPageOverlays } from '../core/panelfit.js';
 import { letterStyle } from '../core/lettering.js';
 import { useComicLook } from '../export/look.js';
 import { measureText } from '../export/render.js';
-import { makeChain } from './aiRun.js';
+import { makeChain, switchToast } from './aiRun.js';
 import { toast, chooseDialog } from './dialogs.js';
 
-const switchToast = (from, to) => toast(`${from} ishlamadi, ${to} ishlatilmoqda`);
 const errText = (e, fallback) => (e && e.name === 'ProviderError' && e.message ? e.message : fallback);
 
 // The button shows it is busy while the action runs.

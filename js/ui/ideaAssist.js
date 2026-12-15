@@ -2,7 +2,7 @@ import { buildIdeaPrompt } from '../ai/prompts.js';
 import { makeRng, randomSeed, drawIngredients, loadIdeas, saveIdea, shouldInterceptTab, cleanIdea } from '../core/ideaseeds.js';
 import { loadSettings } from '../store/settings.js';
 import { textTemperature } from '../core/genopts.js';
-import { makeChain } from './aiRun.js';
+import { makeChain, switchToast } from './aiRun.js';
 import { toast } from './dialogs.js';
 import { el, reducedMotion } from './common.js';
 
@@ -81,7 +81,7 @@ export function attachIdeaAssist(textarea, { getLanguage, getStory = () => loadS
     let text = '';
     try {
       const settings = loadSettings();
-      const chain = makeChain(settings, { onSwitch: (from, to) => toast(`${from} ishlamadi, ${to} ishlatilmoqda`) });
+      const chain = makeChain(settings, { onSwitch: switchToast });
       const { value } = await chain.run('text', (p) => p.generateText(prompt, { settings, signal, temperature: textTemperature(settings.comic) ?? 1.0 }));
       text = cleanIdea(value);
       if (!text) throw new Error('empty');

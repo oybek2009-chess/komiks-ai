@@ -335,3 +335,19 @@ test('createProject: review default comes from the comic.gen.review setting', ()
   assert.equal(createProject('A').reviewBeforeImages, false);
   assert.equal(createProject('A', { review: true }).reviewBeforeImages, true);
 });
+
+test('a queued free route reports its queue through onStatus into the progress text', async () => {
+  const horde = fake('horde', { imageFn: (id, n, opts) => { opts.onStatus?.('AI Horde navbati: 12 (≈40 s)'); return new Blob(['h'], { type: 'image/jpeg' }); } });
+  const e = env({ providers: [horde], opts: { settings: { order: ['horde'], keys: {} } } });
+  await generateComic(e.project, e.opts);
+  assert.ok(e.progress().some((p) => p.stage === 'images' && p.message === 'AI Horde navbati: 12 (≈40 s)'));
+  assert.equal(typeof horde.calls[0].opts.onStatus, 'function');
+});
+
+test('onSwitch is told once per pair when the chain moves to the next provider', async () => {
+  const switches = [];
+  const dead = fake('server', { imageFn: () => { throw err('server', 'quota'); } });
+  const e = env({ providers: [dead, fake('pollinationsFree')], opts: { settings: { order: ['server', 'pollinationsFree'], keys: {} }, onSwitch: (a, b, x) => switches.push([a, b, x.kind]) } });
+  await generateComic(e.project, e.opts);
+  assert.deepEqual(switches, [['server', 'pollinationsFree', 'quota']]);
+});

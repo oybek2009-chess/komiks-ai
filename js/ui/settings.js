@@ -12,7 +12,7 @@ import { foldable, sectionIndex, searchBox } from './settingsNav.js';
 import { hint } from './csControls.js';
 import { downloadBlob } from '../export/export.js';
 
-const LABELS = { server: 'Komiks server', gemini: 'Gemini', openai: 'OpenAI', pollinations: 'Pollinations' };
+import { PROVIDER_LABELS as LABELS, PROVIDER_NOTES } from '../ai/routes.js';
 
 const lab = (row, label) => { row.dataset.label = label; return row; };
 const field = (label, control) => lab(el('label', { className: 'field' }, el('span', { textContent: label }), control), label);
@@ -85,7 +85,8 @@ export function render(container) {
       up.dataset.key = `${p}:up`;
       down.dataset.key = `${p}:down`;
       orderBox.append(lab(el('li', { className: off.has(p) ? 'off' : '' }, el('span', { className: 'grip', ariaHidden: 'true' }, '⋮⋮'),
-        el('span', { className: 'num', textContent: String(i + 1) }), el('span', { className: 'name', textContent: LABELS[p] }), onOff(p), up, down), `${LABELS[p]} provayder`));
+        el('span', { className: 'num', textContent: String(i + 1) }), el('span', { className: 'name', textContent: LABELS[p] },
+          ...(PROVIDER_NOTES[p] ? [el('small', { className: 'order-note', textContent: ` — ${PROVIDER_NOTES[p]}` })] : [])), onOff(p), up, down), `${LABELS[p]} provayder`));
     });
     orderBox.append(lab(el('li', { className: `pinned${off.has('pollinations') ? ' off' : ''}` }, el('span', { className: 'grip', ariaHidden: 'true' }),
       el('span', { className: 'num', textContent: String(movable.length + 1) }),
@@ -98,7 +99,7 @@ export function render(container) {
   }
   drawOrder();
   const orderCard = section('order', 'Provayderlar tartibi', orderBox,
-    el('p', { className: 'muted', textContent: "Keyin: Puter (roziligingiz bilan), oxirida Pollinations. Belgisi olingan xizmat ishlatilmaydi." }));
+    el('p', { className: 'muted', textContent: "Keyin: Puter (faqat barcha bepul yo'llar limiti tugaganda, roziligingiz bilan), oxirida Pollinations. Belgisi olingan xizmat ishlatilmaydi." }));
 
   // --- Puter ("user pays"): its script loads only after the user connects
   const puterOn = el('input', { type: 'checkbox', checked: s.puter.enabled });
@@ -239,7 +240,7 @@ export function render(container) {
   const head = el('div', { className: 'settings-head' }, searchBox(form), index);
 
   const root = el('section', { className: 'screen screen-settings' }, screenTitle('Sozlamalar'),
-    subline('> kalitlar faqat shu brauzerda // 4 provayder'), head, form);
+    subline(`> kalitlar faqat shu brauzerda // ${order.length} provayder`), head, form);
   root.dataset.scn = '06';
   container.replaceChildren(root);
 }

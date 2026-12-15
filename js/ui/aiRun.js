@@ -6,6 +6,10 @@ import { confirmPuter } from './puterConsent.js';
 import { autoCheck } from '../core/genopts.js';
 import { blobToB64 } from '../ai/providers/http.js';
 import { checkJpeg } from '../ai/providers/refimage.js';
+import { switchMessage } from '../ai/routes.js';
+
+// Toast when the chain moves on, e.g. "Cloudflare limiti tugadi — Pollinations orqali davom etyapti (sekinroq)".
+export const switchToast = (from, to, err) => toast(switchMessage(from, to, err));
 
 export function confirmPaidFor(settings) {
   return (p) => (settings.askBeforePaid
@@ -33,7 +37,7 @@ export async function runAi(button, busyLabel, fn) {
   button.textContent = busyLabel;
   try {
     const settings = loadSettings();
-    const chain = makeChain(settings, { onSwitch: (from, to) => toast(`${from} ishlamadi, ${to} ishlatilmoqda`) });
+    const chain = makeChain(settings, { onSwitch: switchToast });
     return await fn(settings, chain);
   } catch (e) {
     toast(e && e.name === 'ProviderError' && e.message ? e.message : 'Xatolik yuz berdi', 'error');

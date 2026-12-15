@@ -65,6 +65,7 @@ export async function generateComic(project, opts = {}) {
     confirmPaid = async () => true, confirmConsent, onProgress = () => {}, signal, mode = 'all', panelIds, sleep,
     changes = {}, // panel id -> the user's words for this redraw (O'zgartirib qayta chizish)
     checkImage, // (blob, question, { signal }) -> answer text: "Rasmni avtomatik tekshirish"
+    onSwitch, // (from, to, error): the chain moved on to the next provider (told once per pair)
   } = opts;
   const list = Array.isArray(providers) ? providers : Object.values(providers);
   const order = settings.order ?? FALLBACK_ORDER;
@@ -90,7 +91,9 @@ export async function generateComic(project, opts = {}) {
     const first = order.filter((id) => !off.includes(id)).map((id) => list.find((p) => p.id === id)).find((p) => p?.isConfigured(settings));
     if (first) { chainProviders = [first]; chainOrder = [first.id]; }
   }
-  const chain = createChain({ providers: chainProviders, order: chainOrder, settings, confirmPaid, ...(confirmConsent ? { confirmConsent } : {}), ...(sleep ? { sleep } : {}) });
+  const told = new Set();
+  const switched = onSwitch && ((from, to, e) => { if (!told.has(`${from}>${to}`)) { told.add(`${from}>${to}`); onSwitch(from, to, e); } });
+  const chain = createChain({ providers: chainProviders, order: chainOrder, settings, confirmPaid, ...(confirmConsent ? { confirmConsent } : {}), ...(sleep ? { sleep } : {}), ...(switched ? { onSwitch: switched } : {}) });
 
   const progress = (stage, done, total, provider = null, message = '') => onProgress({ stage, done, total, provider, message });
 
@@ -185,7 +188,8 @@ export async function generateComic(project, opts = {}) {
           const s = emphasis.length ? (seed + 1) % 2147483647 : seed;
           for (let attempt = 0; ; attempt++) {
             try {
-              return await chain.run('image', (p) => p.generateImage(prompt, { settings, refs, rect, seed: s, signal }));
+              // onStatus: a queued free route (AI Horde) reports its place in the queue
+              return await chain.run('image', (p) => p.generateImage(prompt, { settings, refs, rect, seed: s, signal, onStatus: (m) => progress('images', done, total, null, m) }));
             } catch (err) {
               if (isAbort(err) || signal?.aborted || chain.allExhausted() || attempt >= retries) throw err;
             }
@@ -318,7 +322,7 @@ export async function generateComic(project, opts = {}) {
       try {
         const prompt = buildCharacterSheetPrompt(c, project.style, extras);
         const { value, provider } = await chain.run('image', (p) =>
-          p.generateImage(prompt, { settings, refs: [], rect: SHEET_RECT, seed: c.seed, signal }));
+          p.generateImage(prompt, { settings, refs: [], rect: SHEET_RECT, seed: c.seed, signal, onStatus: (m) => progress('characters', done, needed.length, null, m) }));
         c.refImageId = await saveImage(value);
         await saveProject(project);
         progress('characters', ++done, needed.length, provider, '');
