@@ -3,6 +3,7 @@
 // reference image and no seed, so the same words in every prompt are what keeps people alike.
 import { extractJson, sanitizeScene, characterLook } from './prompts.js';
 import { charIdentity, locIdentity, charSource, locSource } from './identity.js';
+import { charDetails } from '../core/charopts.js';
 
 export const IDENTITY_MAX = 300;
 const HEADER = 'Write a fixed visual identity';
@@ -12,7 +13,7 @@ export function identityTargets(project, characters = project.characters ?? [], 
   const out = [];
   let nc = 0, nl = 0;
   characters.forEach((c) => {
-    if (!charIdentity(c)) out.push({ key: `C${++nc}`, kind: 'character', item: c, name: String(c.name ?? ''), text: characterLook(c) });
+    if (!charIdentity(c)) out.push({ key: `C${++nc}`, kind: 'character', item: c, name: String(c.name ?? ''), text: characterLook(c) + charDetails(c) });
   });
   locations.forEach((l) => {
     if (!locIdentity(l)) out.push({ key: `L${++nl}`, kind: 'location', item: l, name: String(l.name ?? ''), text: String(l.description ?? '') });

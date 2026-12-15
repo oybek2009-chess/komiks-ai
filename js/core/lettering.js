@@ -183,6 +183,9 @@ export function bubbleLayout(d, panelW, panelH, measure, { upper = false, style 
   // caption style "none": the text alone, outlined in the caption colour so it reads on the picture
   if (d.kind === 'caption' && st.captionStyle === 'none') out.halo = { color: st.captionFill, width: Math.max(3, fit.fontPx * 0.2) };
   if (st.shadow && shapes.length) out.shadow = BUBBLE_SHADOW;
+  // the speaking character's lettering colour tints the bubble border (Personajlar; off by default)
+  const tint = d.kind !== 'caption' && d.kind !== 'narration' && d.characterId != null ? st.tints?.[d.characterId] : null;
+  if (tint) out.borderInk = tint;
   // a caption or narration box turned with its rotate handle (degrees, around the box centre)
   const rot = canRotate(d) ? Math.round(clampRot(Number(d.rot))) : 0;
   if (rot) out.rot = rot;

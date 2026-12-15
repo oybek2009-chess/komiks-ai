@@ -3,6 +3,8 @@ import { normalizeProjectPage } from './comicsettings.js';
 import { isTemplate, isDynamic, pageSlots, dynamicVariants, DYNAMIC_COUNTS } from './layout.js';
 import { normalizeSfxList } from './comicmath.js';
 import { clampPageCount, clampPanelCount } from './uihelpers.js';
+import { normalizeCharacterExtras } from './charopts.js';
+import { normalizeProjectOverrides } from './projectopts.js';
 
 const FORMAT = 'komiks-ai/1';
 export const DATA_URL = /^data:image\/[a-z0-9.+-]+;base64,/i;
@@ -56,7 +58,7 @@ export function parseProjectFile(text) {
   for (const v of images.values()) if (typeof v !== 'string' || !DATA_URL.test(v)) throw new Error(BAD);
   const pages = data.project.pages.map(checkPage);
   const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
-  const characters = data.project.characters.filter(isObj);
+  const characters = data.project.characters.filter(isObj).map(normalizeCharacterExtras);
   const locations = Array.isArray(data.project.locations) ? data.project.locations.filter(isObj) : [];
   const project = { ...data.project, pages, characters, locations, id: uid() };
   if (project.defaultTemplate !== undefined && project.defaultTemplate !== 'dyn' && !DEFAULTS.templates.includes(project.defaultTemplate)) {
@@ -65,6 +67,8 @@ export function parseProjectFile(text) {
   ensurePageCount(project);
   const page = normalizeProjectPage(project.page); // per-project page size / gutter / background
   if (page) project.page = page; else delete project.page;
+  const overrides = normalizeProjectOverrides(project.overrides); // "Loyiha sozlamalari"
+  if (overrides) project.overrides = overrides; else delete project.overrides;
   return { project, images };
 }
 

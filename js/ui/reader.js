@@ -93,6 +93,7 @@ export function openReader(project, start = 0) {
     bar.append(el('div', { className: 'reader-voice' }, play, rate));
     speech = createReadAloud({
       lang: project.language,
+      characters: () => project.characters ?? [],
       getQueue: () => queueFor(state.index),
       onLine: (item) => showLine(item),
       nextPage: () => { if (state.index >= state.count - 1) return false; show(state.index + 1, false); return true; },

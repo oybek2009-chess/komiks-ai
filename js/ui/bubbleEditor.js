@@ -35,7 +35,7 @@ export function bubbleSvg(layout) {
     for (const s of layout.shapes) if (s.stroke || s.type !== 'poly') g.append(shapeNode({ ...s, fill: SHADOW_FILL, stroke: false }));
     svg.append(g);
   }
-  for (const s of layout.shapes) svg.append(shapeNode(s, layout.ink));
+  for (const s of layout.shapes) svg.append(shapeNode(s, layout.borderInk ?? layout.ink));
   for (const l of layout.lines) {
     const t = svgEl('text', {
       x: l.x, y: l.y, 'text-anchor': layout.align === 'left' ? 'start' : 'middle', 'dominant-baseline': 'central', fill: layout.ink ?? INK,

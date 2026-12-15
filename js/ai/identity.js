@@ -6,7 +6,9 @@
 // unchanged; editing the description makes it stale, and a new one is made the next time it is
 // drawn.
 
-export const charSource = (c) => String(c?.description ?? '');
+// Age and role (Personajlar) join the source only when set, so older identities stay valid.
+const extra = (label, v) => (typeof v === 'string' && v.trim() ? `\n${label}: ${v.replace(/\s+/g, ' ').trim()}` : '');
+export const charSource = (c) => String(c?.description ?? '') + extra('Yosh', c?.age) + extra('Rol', c?.role);
 export const locSource = (l) => `${l?.name ?? ''}\n${l?.description ?? ''}`;
 
 const valid = (x, source) => (typeof x?.identity === 'string' && x.identity && x.identitySource === source ? x.identity : '');

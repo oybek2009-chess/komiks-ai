@@ -1,12 +1,14 @@
 // "Ovozli o'qish": speechSynthesis reads the current page's lines (core/reader.js
 // readAloudQueue) one by one, highlighting each, then turns the page and goes on.
 // Pause cancels the speech and keeps the position, so play resumes at the same line.
-import { pickVoice, clampRate } from '../core/reader.js';
+import { clampRate } from '../core/reader.js';
+import { utteranceOptions } from '../core/charopts.js';
 import { speechLang } from '../core/voice.js';
 
 // getQueue() -> the current page's lines; onLine(item | null) highlights; nextPage() -> true when
-// it turned to another page; onState(playing).
-export function createReadAloud({ win = window, lang, getQueue, onLine, nextPage, onState }) {
+// it turned to another page; onState(playing). characters(): the project's characters, whose
+// voice, pitch and rate (Personajlar) read their own lines.
+export function createReadAloud({ win = window, lang, getQueue, onLine, nextPage, onState, characters = () => [] }) {
   const synth = win.speechSynthesis;
   let playing = false, queue = null, pos = 0, rate = 1, gen = 0;
 
@@ -25,9 +27,10 @@ export function createReadAloud({ win = window, lang, getQueue, onLine, nextPage
     const item = queue[pos];
     const u = new win.SpeechSynthesisUtterance(item.text);
     u.lang = speechLang(lang);
-    const voice = pickVoice(synth.getVoices?.() ?? [], lang); // else the browser's default voice
-    if (voice) u.voice = voice;
-    u.rate = rate;
+    const o = utteranceOptions(item, characters(), { voices: synth.getVoices?.() ?? [], lang, rate });
+    if (o.voice) u.voice = o.voice; // else the browser's default voice
+    u.rate = o.rate;
+    if (o.pitch !== 1) u.pitch = o.pitch;
     const my = ++gen;
     const next = () => { if (my !== gen) return; pos++; speakNext(); };
     u.onend = next;

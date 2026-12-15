@@ -73,7 +73,7 @@ export function drawBubble(ctx, b) {
     for (const s of b.shapes) if (s.stroke || s.type !== 'poly') { pathShape(ctx, s); ctx.fill(); }
     ctx.restore();
   }
-  ctx.strokeStyle = b.ink ?? INK;
+  ctx.strokeStyle = b.borderInk ?? b.ink ?? INK;
   for (const s of b.shapes) {
     pathShape(ctx, s);
     ctx.fillStyle = s.fill;

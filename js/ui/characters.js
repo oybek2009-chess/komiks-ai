@@ -6,6 +6,7 @@ import { runAi } from './aiRun.js';
 import { toast } from './dialogs.js';
 import { el, field, projectScreen, subline } from './common.js';
 import { icon, iconButton } from './icons.js';
+import { characterExtras } from './charExtras.js';
 
 const SHEET_RECT = { x: 0, y: 0, w: 1024, h: 1024 };
 const isAbort = (e) => e?.name === 'AbortError';
@@ -87,7 +88,7 @@ export function render(container, ctx) {
           const { value } = await chain.run('image', (p) => p.generateImage(
             buildCharacterSheetPrompt(c, project.style), { settings, refs: [], rect: SHEET_RECT, seed: c.seed }));
           await setImage(c, value, thumb);
-        });
+        }, project);
       };
       const keep = el('button', { type: 'button', className: 'primary save-btn', textContent: 'Saqlash' });
       let resetTimer = null;
@@ -110,7 +111,7 @@ export function render(container, ctx) {
         save.now(); draw();
       } });
       return el('article', { className: 'card char-card' },
-        thumb, field('Ismi', name), field('Tavsif', desc),
+        thumb, field('Ismi', name), field('Tavsif', desc), characterExtras(c, () => project.language, edited),
         el('p', { className: 'muted seed' }, `Seed: ${c.seed}`,
           ...(c.auto ? [el('span', { className: 'auto-tag', textContent: 'auto', title: 'Ssenariydan avtomatik yaratilgan' })] : []), marker),
         el('div', { className: 'row card-actions' }, gen, keep, upload, el('span', { className: 'spacer' }), del), file);

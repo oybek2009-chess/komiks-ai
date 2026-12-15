@@ -65,7 +65,7 @@ export function readAloudQueue(page, slots = null) {
     const r = slots?.[p]?.box;
     for (const { d, line } of ordered) {
       out.push({
-        panel: p, line, text: String(d.text).trim(), caption: isCaption(d),
+        panel: p, line, text: String(d.text).trim(), caption: isCaption(d), characterId: d.characterId ?? null,
         box: r ? { x: r.x + num(d.x) * r.w, y: r.y + num(d.y) * r.h, w: num(d.w) * r.w, h: num(d.h) * r.h } : null,
       });
     }
