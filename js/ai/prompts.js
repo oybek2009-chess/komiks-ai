@@ -1,6 +1,7 @@
 import { uid } from '../core/project.js';
 import { placeSfx } from '../core/comicmath.js';
 import { stylePrompt } from '../core/defaults.js';
+import { ideaLength, toneLines, dialogueLines } from './storyprompt.js';
 
 const PARSE_ERROR = "AI javobini tushunib bo'lmadi";
 // FLUX has no negative prompt and tends to draw whatever words a prompt names, so image prompts
@@ -38,22 +39,26 @@ const LANG_NAMES = { uz: 'Uzbek (Latin script)', en: 'English', ru: 'Russian' };
 const langName = (code) => LANG_NAMES[code] ?? code;
 
 // pageCountTarget (optional): the comic is long, so the story must carry that many pages.
-export function buildScriptPrompt(idea, language, panelCountTarget, pageCountTarget) {
+// story (optional): settings.comic.story; non-default tone/audience/dialogue add lines.
+export function buildScriptPrompt(idea, language, panelCountTarget, pageCountTarget, story) {
   const pages = Number(pageCountTarget) > 0 ? Math.round(Number(pageCountTarget)) : Math.max(1, Math.ceil(Number(panelCountTarget) / 4) || 1);
+  const extra = [...toneLines(story), ...dialogueLines(story)];
   return `Write a comic script in ${langName(language)} based on this idea:\n${idea}\n\n`
     + `The story must be long enough for about ${panelCountTarget} panels across ${pages} pages, with a clear beginning, middle and end. `
     + 'Write it as many short consecutive scenes, separated by blank lines. Describe each scene briefly and give the characters short dialogue lines. '
+    + (extra.length ? `${extra.join(' ')} ` : '')
     + 'Reply with the script text only.';
 }
 
 // "Tab writes an idea": a fresh premise from random ingredients, never one of the recent ideas.
-export function buildIdeaPrompt({ language, seedText = '', avoid = [], ingredients = {} } = {}) {
+export function buildIdeaPrompt({ language, seedText = '', avoid = [], ingredients = {}, story } = {}) {
   const seed = String(seedText ?? '').trim();
   const lines = [
     `Invent one original comic book idea in ${langName(language)}.`,
-    'It must be a surprising, specific premise with a clear hook, a named protagonist and a twist, written as 4-5 sentences: the setting, the named protagonist and what they want, the inciting event, the obstacle, and the twist.',
+    `It must be a surprising, specific premise with a clear hook, a named protagonist and a twist, written as ${ideaLength(story)} sentences: the setting, the named protagonist and what they want, the inciting event, the obstacle, and the twist.`,
     'No clichés: no "chosen one", no "it was all a dream", no generic good-versus-evil.',
     `Use these ingredients: genre: ${ingredients.genre}; setting: ${ingredients.setting}; protagonist: ${ingredients.protagonist}; twist: ${ingredients.twist}; tone: ${ingredients.tone}.`,
+    ...toneLines(story), // "Ssenariy va g'oya": the chosen tone/audience win over the random one
   ];
   if (seed) lines.push(`Start from the user's text below. Keep the user's words and continue or expand them into the full idea:\n${seed}`);
   const recent = (avoid ?? []).filter((x) => typeof x === 'string' && x.trim());
@@ -63,7 +68,9 @@ export function buildIdeaPrompt({ language, seedText = '', avoid = [], ingredien
 }
 
 // part (optional): { index, count } when a long script is split in consecutive chunks.
-export function buildSplitPrompt(project, part = null) {
+// story (optional): settings.comic.story; dialogue density and words per bubble add a line.
+export function buildSplitPrompt(project, part = null, story) {
+  const talk = dialogueLines(story);
   const hasChars = (project.characters ?? []).length > 0;
   const chars = (project.characters ?? []).map((c) => `- ${c.name}: ${c.description ?? ''}`).join('\n') || '- (none)';
   const locs = (project.locations ?? []).map((l) => `- ${l.name}: ${l.description ?? ''}`).join('\n') || '- (none)';
@@ -86,6 +93,7 @@ export function buildSplitPrompt(project, part = null) {
     + '"sfx" only for real sounds or strong motion (BAM, VUSH, TAQ), at most 1-2 per page, otherwise null. '
     + '"caption" is a short narration box (time, place, inner monologue), otherwise null; a character\'s thoughts stay dialogue lines with kind "thought". '
     + '"speakerSide" is where the first speaker stands in the frame.\n'
+    + (talk.length ? `${talk.join(' ')}\n` : '')
     + 'Rules for "scene": plain English for an image generator. Describe every visible person by age, look and clothing '
     + '(not by name), plus the setting, the action and the camera framing. No dialogue, no quoted text, no written words or signs.\n'
     + (hasChars
@@ -273,10 +281,14 @@ const COUNT_WORDS = ['', 'one person', 'two people', 'three people', 'four peopl
 const peopleCount = (n) => COUNT_WORDS[n] ?? `${n} people`;
 const lookOf = (c) => sanitizeScene(characterLook(c)).replace(/[.\s]+$/, '');
 
-export function buildImagePrompt(panel, project) {
+// extras (optional, genopts.imageExtras): { style, avoid } free text from the settings.
+const styleDetails = (extras) => (extras?.style ? [`Style details: ${extras.style}.`] : []);
+const avoidWords = (extras) => (extras?.avoid ? [`Avoid: ${extras.avoid}.`] : []);
+
+export function buildImagePrompt(panel, project, extras) {
   const chars = (panel.characterIds ?? [])
     .map((id) => (project.characters ?? []).find((x) => x.id === id)).filter(Boolean);
-  const parts = [WORDLESS, `Style: ${stylePrompt(project.style)}.`, DETAIL, ONE_PICTURE];
+  const parts = [WORDLESS, `Style: ${stylePrompt(project.style)}.`, ...styleDetails(extras), DETAIL, ONE_PICTURE];
   if (chars.length) {
     const people = chars.length === 1 ? lookOf(chars[0]) : chars.map((c, i) => `(${i + 1}) ${lookOf(c)}`).join('; ');
     parts.push(`The image shows exactly ${peopleCount(chars.length)}: ${people}.`);
@@ -292,14 +304,15 @@ export function buildImagePrompt(panel, project) {
   parts.push('Leave clear empty space in the upper part of the frame.');
   if (chars.length) parts.push('Keep characters visually consistent.');
   parts.push(ONLY_PROPS);
+  parts.push(...avoidWords(extras));
   parts.push(NO_WRITING);
   return parts.join(' ');
 }
 
 // One person only: "sheet"/"turnaround" wording made FLUX draw several different people.
-export function buildCharacterSheetPrompt(character, style) {
-  return `${WORDLESS} Single character portrait of one person only, full body, front view, standing, centered, plain white background. Style: ${stylePrompt(style)}. `
-    + `The person: ${lookOf(character)}. ${NO_WRITING}`;
+export function buildCharacterSheetPrompt(character, style, extras) {
+  return [`${WORDLESS} Single character portrait of one person only, full body, front view, standing, centered, plain white background. Style: ${stylePrompt(style)}.`,
+    ...styleDetails(extras), `The person: ${lookOf(character)}.`, ...avoidWords(extras), NO_WRITING].join(' ');
 }
 
 // Characters the split step proposes when the project has none (English looks, marked auto).

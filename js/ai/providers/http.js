@@ -1,6 +1,12 @@
 import { ProviderError, classifyHttp } from '../errors.js';
 
 export const TIMEOUT_MS = 90000;
+let timeoutMs = TIMEOUT_MS; // "So'rov muddati" (settings.comic.gen.timeout), set by createChain
+
+export function setRequestTimeout(ms) {
+  timeoutMs = Number.isFinite(ms) && ms > 0 ? ms : TIMEOUT_MS;
+}
+export const getRequestTimeout = () => timeoutMs;
 
 function scrub(text, secrets) {
   let out = String(text ?? '');
@@ -24,7 +30,7 @@ function failure(err, provider, signal, timeout) {
 // fetch with timeout, error classification and key scrubbing.
 // Returns the successful Response.
 export async function request(provider, url, init, { signal, secrets = [] } = {}) {
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  const timeout = AbortSignal.timeout(timeoutMs);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   let res;
   try {

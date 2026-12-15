@@ -53,7 +53,8 @@ export function templateOptions(panelCount, current, templates = DEFAULTS.templa
 
 export function paidProviderFor(settings, providers, mode) {
   if (!settings.askBeforePaid) return null;
-  const list = (settings.order ?? []).map((id) => providers[id]).filter(Boolean);
+  const off = settings.disabledProviders ?? [];
+  const list = (settings.order ?? []).filter((id) => !off.includes(id)).map((id) => providers[id]).filter(Boolean);
   const configured = list.filter((p) => p.isConfigured(settings));
   const pool = mode === 'allOneProvider' ? configured.slice(0, 1) : configured;
   return pool.find((p) => p.paid) ?? null;

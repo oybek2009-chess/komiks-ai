@@ -1,4 +1,5 @@
 import { buildScriptPrompt } from '../ai/prompts.js';
+import { textTemperature } from '../core/genopts.js';
 import { updateProject } from '../store/db.js';
 import { clampPageCount, setScript, PAGE_LIMITS } from '../core/uihelpers.js';
 import { ensurePageCount } from '../core/project.js';
@@ -42,7 +43,8 @@ export function render(container, ctx) {
       if (!project.idea.trim()) { toast("Avval g'oyani yozing", 'error'); return; }
       const text = await runAi(ai, 'Yozilmoqda...', async (settings, chain) => {
         const { value } = await chain.run('text', (p) => p.generateText(
-          buildScriptPrompt(project.idea, project.language, project.panelCountTarget, project.pageCountTarget), { settings }));
+          buildScriptPrompt(project.idea, project.language, project.panelCountTarget, project.pageCountTarget, settings.comic.story),
+          { settings, temperature: textTemperature(settings.comic) }));
         const out = cleanScript(value); // the AI's markdown in the clean format
         await updateProject(project.id, (p) => setScript(p, out));
         return out;

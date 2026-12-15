@@ -1,11 +1,14 @@
 import { buildIdeaPrompt } from '../ai/prompts.js';
 import { makeRng, randomSeed, drawIngredients, loadIdeas, saveIdea, shouldInterceptTab, cleanIdea } from '../core/ideaseeds.js';
 import { loadSettings } from '../store/settings.js';
+import { textTemperature } from '../core/genopts.js';
 import { makeChain } from './aiRun.js';
 import { toast } from './dialogs.js';
 import { el } from './common.js';
 
 const HINT = "Tab — AI g'oya yozadi · 🎲 — yangisi";
+const HINT_NO_TAB = "🎲 — AI g'oya yozadi";
+const tabOn = () => loadSettings().general.ideaTab; // Umumiy: "Tab bilan g'oya"
 const BUSY = "G'OYA YOZILMOQDA…";
 
 const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -31,7 +34,7 @@ export function attachIdeaAssist(textarea, { getLanguage }) {
 
   const showHint = () => {
     if (pending) return;
-    textarea.placeholder = document.activeElement === textarea && !textarea.value.trim() ? HINT : placeholder;
+    textarea.placeholder = document.activeElement === textarea && !textarea.value.trim() ? (tabOn() ? HINT : HINT_NO_TAB) : placeholder;
   };
 
   function setBusy(on) {
@@ -70,7 +73,7 @@ export function attachIdeaAssist(textarea, { getLanguage }) {
     const before = textarea.value;
     const seedText = aiFilled && !edited ? '' : before.trim();
     const ingredients = drawIngredients(makeRng(randomSeed()));
-    const prompt = buildIdeaPrompt({ language: getLanguage(), seedText, avoid: loadIdeas(), ingredients });
+    const prompt = buildIdeaPrompt({ language: getLanguage(), seedText, avoid: loadIdeas(), ingredients, story: loadSettings().comic.story });
     pending = new AbortController();
     const { signal } = pending;
     live.textContent = BUSY;
@@ -79,7 +82,7 @@ export function attachIdeaAssist(textarea, { getLanguage }) {
     try {
       const settings = loadSettings();
       const chain = makeChain(settings, { onSwitch: (from, to) => toast(`${from} ishlamadi, ${to} ishlatilmoqda`) });
-      const { value } = await chain.run('text', (p) => p.generateText(prompt, { settings, signal, temperature: 1.0 }));
+      const { value } = await chain.run('text', (p) => p.generateText(prompt, { settings, signal, temperature: textTemperature(settings.comic) ?? 1.0 }));
       text = cleanIdea(value);
       if (!text) throw new Error('empty');
     } catch (e) {
@@ -102,7 +105,7 @@ export function attachIdeaAssist(textarea, { getLanguage }) {
     if (e.key === 'Escape' && pending) { e.preventDefault(); pending.abort(); return; }
     if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
     if (pending) { if (!e.shiftKey) e.preventDefault(); return; }
-    if (!shouldInterceptTab({ value: textarea.value, aiFilled, edited, shift: e.shiftKey, rerolls })) return;
+    if (!shouldInterceptTab({ value: textarea.value, aiFilled, edited, shift: e.shiftKey, rerolls, enabled: tabOn() })) return;
     e.preventDefault();
     if (textarea.value.trim()) rerolls++;
     generate();

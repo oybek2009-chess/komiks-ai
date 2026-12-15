@@ -1,4 +1,5 @@
 import { ProviderError } from './errors.js';
+import { setRequestTimeout, TIMEOUT_MS } from './providers/http.js';
 
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -6,9 +7,13 @@ const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TAIL = ['puter', 'pollinations'];
 
 // confirmConsent(p): asked once per chain for a provider whose needsConsent(settings) is true
-// (Puter); without it such a provider is skipped.
+// (Puter); without it such a provider is skipped. settings.disabledProviders: ids the user
+// switched off (never tried); settings.comic.gen.timeout: request timeout in seconds.
 export function createChain({ providers, order, settings, confirmPaid, confirmConsent = async () => false, onSwitch = () => {}, sleep = realSleep }) {
-  const byId = new Map(providers.map((p) => [p.id, p]));
+  const off = new Set(Array.isArray(settings?.disabledProviders) ? settings.disabledProviders : []);
+  const byId = new Map(providers.filter((p) => !off.has(p.id)).map((p) => [p.id, p]));
+  const secs = settings?.comic?.gen?.timeout;
+  setRequestTimeout(Number.isFinite(secs) ? secs * 1000 : TIMEOUT_MS);
   const ids = order.filter((id) => !TAIL.includes(id) && byId.has(id));
   for (const id of TAIL) if (byId.has(id)) ids.push(id);
   const exhausted = new Set();

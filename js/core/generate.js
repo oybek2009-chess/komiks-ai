@@ -8,7 +8,8 @@ import { pageSlots, paginate, assignTemplate, dynamicVariants, DYNAMIC_COUNTS } 
 import { uid } from './project.js';
 import { DEFAULTS } from './defaults.js';
 import { cleanScript } from './scriptdoc.js';
-import { genRetries } from './comicsettings.js';
+import { genRetries, layoutAllow, normalizeComicSettings } from './comicsettings.js';
+import { textTemperature, imageConcurrency, imageExtras, lockSeed } from './genopts.js';
 
 const DYNAMIC_DEFAULT = 'dyn';
 const NEED_INPUT = "Ssenariy yoki g'oya kiriting";
@@ -62,6 +63,9 @@ export async function generateComic(project, opts = {}) {
   const list = Array.isArray(providers) ? providers : Object.values(providers);
   const order = settings.order ?? FALLBACK_ORDER;
   const retries = genRetries(settings.comic); // "Komiks ko'rinishi": retries of a failed panel image
+  const story = normalizeComicSettings(settings.comic).story; // "Ssenariy va g'oya" prompt options
+  const extras = imageExtras(settings.comic); // style details and "Avoid:" words of every image prompt
+  const temperature = textTemperature(settings.comic);
 
   const targetedOnly = Array.isArray(panelIds);
   const imagesOnly = targetedOnly || mode === 'missing' || mode === 'images' || mode === 'allOneProvider';
@@ -72,7 +76,8 @@ export async function generateComic(project, opts = {}) {
   let chainProviders = list;
   let chainOrder = order;
   if (mode === 'allOneProvider') {
-    const first = order.map((id) => list.find((p) => p.id === id)).find((p) => p?.isConfigured(settings));
+    const off = settings.disabledProviders ?? [];
+    const first = order.filter((id) => !off.includes(id)).map((id) => list.find((p) => p.id === id)).find((p) => p?.isConfigured(settings));
     if (first) { chainProviders = [first]; chainOrder = [first.id]; }
   }
   const chain = createChain({ providers: chainProviders, order: chainOrder, settings, confirmPaid, ...(confirmConsent ? { confirmConsent } : {}), ...(sleep ? { sleep } : {}) });
@@ -83,7 +88,7 @@ export async function generateComic(project, opts = {}) {
     if (doScript) {
       progress('script', 0, 1, null, 'Ssenariy yozilmoqda');
       const { value, provider } = await chain.run('text', (p) =>
-        p.generateText(buildScriptPrompt(project.idea, project.language, project.panelCountTarget, project.pageCountTarget), { settings, signal }));
+        p.generateText(buildScriptPrompt(project.idea, project.language, project.panelCountTarget, project.pageCountTarget, story), { settings, signal, temperature }));
       project.script = cleanScript(value); // the AI's markdown in the Script screen's clean format
       await saveProject(project);
       progress('script', 1, 1, provider, '');
@@ -99,7 +104,7 @@ export async function generateComic(project, opts = {}) {
           const slice = panels.slice(at, at + n);
           at += n;
           const template = DYNAMIC_COUNTS.includes(n)
-            ? assignTemplate(slice, dynamicVariants(n), seedFromId(project.id) + pages.length, prev)
+            ? assignTemplate(slice, dynamicVariants(n, layoutAllow(settings.comic)), seedFromId(project.id) + pages.length, prev)
             : 1;
           prev = typeof template === 'string' ? template : prev;
           pages.push({ id: uid(), template, panels: slice });
@@ -120,19 +125,24 @@ export async function generateComic(project, opts = {}) {
     if (!targetedOnly) await makeSheets();
 
     const targets = [];
+    let seq = 0; // the panel's place in the whole comic (locked seeds)
     for (const page of project.pages) {
       page.panels.forEach((panel, index) => {
         const wanted = targetedOnly ? panelIds.includes(panel.id) : mode === 'missing' ? panel.status !== 'done' : true;
-        if (wanted) targets.push({ page, panel, index });
+        if (wanted) targets.push({ page, panel, index, seq });
+        seq++;
       });
     }
+    const locked = lockSeed(settings.comic);
 
     const total = targets.length;
     let done = 0;
     let failed = 0;
     progress('images', 0, total, null, '');
-    for (let t = 0; t < targets.length; t++) {
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    // Panels are drawn by `imageConcurrency` workers (1 = one after another, as always). Each
+    // takes the next target; once every provider is spent, the targets not started fail.
+    let next = 0;
+    async function drawOne(t) {
       const { page, panel, index } = targets[t];
       try {
         const slots = pageSlots(page.template);
@@ -146,8 +156,10 @@ export async function generateComic(project, opts = {}) {
             if (blob) refs.push(blob);
           } catch { /* skip unreadable ref */ }
         }
-        const seed = chars.find((c) => c.seed != null)?.seed ?? seedFromId(panel.id);
-        const prompt = buildImagePrompt(panel, project);
+        // "Seed'ni qulflash": the seed follows the panel's place, so a regenerated comic repeats it
+        const own = locked ? (seedFromId(project.id) + targets[t].seq * 7919) % 2147483647 : seedFromId(panel.id);
+        const seed = chars.find((c) => c.seed != null)?.seed ?? own;
+        const prompt = buildImagePrompt(panel, project, extras);
         let attempt = 0;
         let out;
         for (;;) {
@@ -173,17 +185,25 @@ export async function generateComic(project, opts = {}) {
         const message = e?.message ?? String(e);
         // Only stop when every provider is spent; a refused prompt fails just its own panel.
         const stop = chain.allExhausted();
-        const last = stop ? targets.length : t + 1;
-        for (let r = t; r < last; r++) {
+        const failing = [t];
+        if (stop) { for (let r = next; r < targets.length; r++) failing.push(r); next = targets.length; }
+        for (const r of failing) {
           targets[r].panel.status = 'error';
           targets[r].panel.error = message;
           failed++;
         }
         await saveProject(project);
         progress('images', done, total, null, message);
-        if (stop) break;
       }
     }
+    async function worker() {
+      while (next < targets.length) {
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        await drawOne(next++);
+      }
+    }
+    const workers = Math.min(imageConcurrency(settings.comic), Math.max(1, targets.length));
+    await Promise.all(Array.from({ length: workers }, worker));
     return { project, failed };
   }
 
@@ -200,7 +220,7 @@ export async function generateComic(project, opts = {}) {
     if (chunks.length < 2) {
       progress('split', 0, 1, null, 'Panellarga bo\'linmoqda');
       const { value, provider } = await chain.run('text', (p) =>
-        p.generateText(buildSplitPrompt(project), { settings, json: true, signal }));
+        p.generateText(buildSplitPrompt(project, null, story), { settings, json: true, signal }));
       const auto = before?.length ? [] : parseAutoCharacters(value);
       if (auto.length) project.characters = auto;
       try { return { panels: parsePanels(value, project), provider }; } catch (e) { project.characters = before; throw e; }
@@ -216,7 +236,7 @@ export async function generateComic(project, opts = {}) {
         progress('split', i, n, provider, `split ${i + 1}/${n}`);
         const part = { ...project, script: chunks[i], panelCountTarget: base + (i < extra ? 1 : 0) };
         const out = await chain.run('text', (p) =>
-          p.generateText(buildSplitPrompt(part, { index: i + 1, count: n }), { settings, json: true, signal }));
+          p.generateText(buildSplitPrompt(part, { index: i + 1, count: n }, story), { settings, json: true, signal }));
         provider = out.provider;
         if (i === 0 && !before?.length) {
           const auto = parseAutoCharacters(out.value);
@@ -255,7 +275,7 @@ export async function generateComic(project, opts = {}) {
     for (const c of needed) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       try {
-        const prompt = buildCharacterSheetPrompt(c, project.style);
+        const prompt = buildCharacterSheetPrompt(c, project.style, extras);
         const { value, provider } = await chain.run('image', (p) =>
           p.generateImage(prompt, { settings, refs: [], rect: SHEET_RECT, seed: c.seed, signal }));
         c.refImageId = await saveImage(value);

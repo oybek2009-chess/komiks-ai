@@ -97,8 +97,9 @@ export function saveIdea(idea, storage = globalThis.localStorage) {
 // Tab writes an idea when the field is empty, and rerolls an untouched AI idea exactly once
 // (rerolls = Tab rerolls since the field was last empty or edited); after that, and always
 // with Shift, Tab moves focus on. The 🎲 button asks for a new idea any time.
-export function shouldInterceptTab({ value, aiFilled, edited, shift, rerolls = 0 }) {
-  if (shift) return false;
+// enabled: the "Tab bilan g'oya" setting (settings.general.ideaTab).
+export function shouldInterceptTab({ value, aiFilled, edited, shift, rerolls = 0, enabled = true }) {
+  if (shift || enabled === false) return false;
   if (!String(value ?? '').trim()) return true;
   return !!aiFilled && !edited && rerolls < 1;
 }
