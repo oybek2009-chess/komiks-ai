@@ -1,6 +1,8 @@
 import { PAGE, pageSlots, pageBackground, isDynamic, dynamicVariants, assignTemplate, DYNAMIC_COUNTS, interiorAnchor } from '../core/layout.js';
 import { confirmPlan, runActions, templateOptions, runSteps, stageLabel, normalizeSfxList, INK } from '../core/comicmath.js';
-import { BORDER, INSET_OUTLINE, INSET_RING, measureText } from '../export/render.js';
+import { BORDER, INSET_OUTLINE, INSET_RING, DEFAULT_LOOK, measureText } from '../export/render.js';
+import { useComicLook } from '../export/look.js';
+import { PAGE_PRESETS, LIMITS, normalizeProjectPage } from '../core/comicsettings.js';
 import { fitPageOverlays, slotLimits, fitBubbleBox, fitSfx } from '../core/panelfit.js';
 import { generateComic } from '../core/generate.js';
 import { PROVIDERS } from '../ai/providers/index.js';
@@ -86,7 +88,36 @@ export async function render(container, ctx) {
           el('b', { textContent: `${speaker(d.characterId)}: ` }), d.text)));
     }
 
-    root.append(status, banner, el('div', { className: 'stage-bg' }, pagesBox),
+    // ⚙ Sahifa: this project's own page size, gutter and background (project.page)
+    const pageBtn = el('button', { type: 'button', className: 'page-set-btn', textContent: '⚙ Sahifa' });
+    pageBtn.setAttribute('aria-expanded', 'false');
+    const pageSet = el('div', { className: 'page-set', hidden: true });
+    function drawPageSet() {
+      const cur = normalizeProjectPage(project.page) ?? {};
+      const setPage = (patch) => {
+        const next = normalizeProjectPage({ ...cur, ...patch }) ?? {};
+        for (const [k, v] of Object.entries(patch)) if (v === undefined) delete next[k];
+        if (Object.keys(next).length) project.page = next; else delete project.page;
+        save(); drawPageSet(); draw();
+      };
+      const gutter = el('input', { type: 'range', min: LIMITS.gutter[0], max: LIMITS.gutter[1], value: cur.gutter ?? useComicLook(project).comic.page.gutter });
+      gutter.setAttribute('aria-label', 'Kadrlar orasi (px)');
+      gutter.onchange = () => setPage({ gutter: Number(gutter.value) });
+      pageSet.replaceChildren(
+        el('div', { className: 'cs-row' }, el('span', { className: 'cs-label', textContent: "O'lcham" }),
+          chipGroup("Sahifa o'lchami", [['', 'Umumiy'], ...Object.entries(PAGE_PRESETS).map(([k, p]) => [k, p.label])], cur.preset ?? '', (v) => setPage({ preset: v || undefined }), { small: true, disabled: locked() })),
+        el('div', { className: 'cs-row' }, el('span', { className: 'cs-label', textContent: 'Kadrlar orasi' }), gutter),
+        el('div', { className: 'cs-row' }, el('span', { className: 'cs-label', textContent: 'Fon' }),
+          chipGroup('Sahifa foni', [['', 'Umumiy'], ['white', 'Oq'], ['cream', 'Krem'], ['black', 'Qora']], cur.bg ?? '', (v) => setPage({ bg: v || undefined }), { small: true, disabled: locked() })),
+        el('button', { type: 'button', className: 'cs-reset', textContent: '↺ Standart', disabled: locked(), onclick: () => { delete project.page; save(); drawPageSet(); draw(); } }));
+    }
+    pageBtn.onclick = () => {
+      pageSet.hidden = !pageSet.hidden;
+      pageBtn.setAttribute('aria-expanded', String(!pageSet.hidden));
+      if (!pageSet.hidden) drawPageSet();
+    };
+
+    root.append(status, banner, el('div', { className: 'page-set-wrap' }, pageBtn, pageSet), el('div', { className: 'stage-bg' }, pagesBox),
       el('div', { className: 'actionbar' }, big, progress, wrap));
 
     const NS = 'http://www.w3.org/2000/svg';
@@ -97,15 +128,18 @@ export async function render(container, ctx) {
     };
     const pct = (v, total) => `${(v / total) * 100}%`;
 
-    // Panel border drawn like render.js: a 6px polygon stroke, or the inset's white ring over a dark outline.
+    let look = DEFAULT_LOOK; // "Komiks ko'rinishi": set by draw() for this project
+
+    // Panel border drawn like render.js: a polygon stroke, or the inset's white ring over a dark outline.
     function borderSvg(slot) {
       const r = slot.box;
       const svg = svgEl('svg', { viewBox: `0 0 ${r.w} ${r.h}`, preserveAspectRatio: 'none', class: 'pborder' });
       svg.setAttribute('aria-hidden', 'true');
       const points = slot.pts.map(([x, y]) => `${x - r.x},${y - r.y}`).join(' ');
       const line = (stroke, width) => svgEl('polygon', { points, fill: 'none', stroke, 'stroke-width': width, 'stroke-linejoin': 'miter' });
-      if (slot.inset) svg.append(line(INK, INSET_OUTLINE), line('#ffffff', INSET_RING));
-      else svg.append(line(INK, BORDER));
+      const k = look.border / BORDER;
+      if (slot.inset) svg.append(line(look.borderColor, INSET_OUTLINE * k), line('#ffffff', INSET_RING * k));
+      else svg.append(line(look.borderColor, look.border));
       return svg;
     }
 
@@ -134,7 +168,7 @@ export async function render(container, ctx) {
           ? reviewText(panel, index)
           : el('div', { className: `empty${panel.status === 'error' ? ' error' : ''}`, textContent: panel.status === 'error' ? (panel.error || 'Xatolik') : `Kadr ${index + 1}` }));
       }
-      if (poly && !slot.frameless) p.append(borderSvg(slot));
+      if (poly && !slot.frameless && look.border > 0) p.append(borderSvg(slot));
       const badge = panel.provider ? el('span', { className: 'badge', textContent: panel.provider }) : null;
       if (badge && !poly) p.append(badge);
       // while reviewing, the dialogue is listed as text in the frame instead of drawn as bubbles
@@ -145,7 +179,7 @@ export async function render(container, ctx) {
         const redraw = mountConnectors(talk, panel, rect);
         const constrain = (d) => fitBubbleBox(d, rect, limits.region, measureText, { upper: caps });
         for (const d of panel.dialogue ?? []) mountBubble(talk, d, rect, { isLocked: locked, onChange: () => save(), onMove: redraw, upper: caps, constrain });
-        if (sfx.length) {
+        if (sfx.length && look.sfx) {
           panel.sfx = sfx;
           for (const s of sfx) mountSfx(p, s, rect, { isLocked: locked, onChange: () => save(), constrain: (v) => fitSfx(v, rect, limits.sfxRegion) });
         }
@@ -178,7 +212,11 @@ export async function render(container, ctx) {
     function pageEl(page, n, pages, caps) {
       const slots = pageSlots(page.template);
       const sheet = el('div', { className: 'page' });
-      sheet.style.background = pageBackground(page);
+      sheet.style.background = pageBackground(page, look.bg);
+      sheet.style.aspectRatio = `${PAGE.width} / ${PAGE.height}`;
+      sheet.style.setProperty('--pborder-k', String(look.border / BORDER));
+      sheet.style.setProperty('--pborder-c', look.borderColor);
+      sheet.style.setProperty('--sfx-k', String(look.sfxScale));
       // touch: a first tap on a panel shows its tools (hover does this on desktop)
       sheet.addEventListener('pointerdown', (e) => {
         if (e.pointerType !== 'touch') return;
@@ -229,7 +267,9 @@ export async function render(container, ctx) {
       const n = pages.reduce((k, pg) => k + pg.panels.length, 0);
       bannerText.textContent = `/ Ko'rib chiqish — ${n} ta kadr tayyor. Matn va tavsiflarni tekshiring, kerak bo'lsa tahrirlang, so'ng rasmlarni chizing.`;
       drawBtn.disabled = locked();
-      const caps = loadSettings().comicCaps;
+      const applied = useComicLook(project); // page size, margins, gutter, angles, colours
+      look = applied.look;
+      const caps = applied.caps;
       pagesBox.replaceChildren(...(pages.length
         ? pages.map((pg, i) => pageEl(pg, i + 1, pages, caps))
         : [emptyState()]));

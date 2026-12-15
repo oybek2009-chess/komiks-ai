@@ -95,3 +95,29 @@ test('images are cropped to fill the slot bounding box', () => {
   const [, , , , , , dx, dy, dw, dh] = di;
   assert.deepEqual([dx, dy, dw, dh], [slots[0].box.x, slots[0].box.y, slots[0].box.w, slots[0].box.h]);
 });
+
+test('comic settings: the default look draws the very same calls as no look at all', async () => {
+  const { comicLook, normalizeComicSettings } = await import('../js/core/comicsettings.js');
+  const page = (t) => ({ template: t, panels: [1, 2, 3, 4].map((i) => panel({ dialogue: [{ kind: 'speech', text: 'Salom ' + i, x: 0.1, y: 0.1, w: 0.4, h: 0.2 }], sfx: [{ text: 'BAM', x: 0.5, y: 0.6, w: 0.3, h: 0.2 }] })) });
+  for (const t of [4, 'd4a', 'd4c']) {
+    const a = mockCtx(), b = mockCtx();
+    drawPage(a, page(t), { bitmaps: new Map(), measure });
+    drawPage(b, page(t), { bitmaps: new Map(), measure, look: comicLook(normalizeComicSettings({})) });
+    assert.deepEqual(b.calls, a.calls, String(t));
+  }
+});
+
+test('comic settings: border width/colour, page colour and SFX off reach the canvas', async () => {
+  const { comicLook, normalizeComicSettings } = await import('../js/core/comicsettings.js');
+  const look = comicLook(normalizeComicSettings({ page: { bg: 'cream' }, panel: { border: 10, borderColor: '#ff0000' }, sfx: { enabled: false } }));
+  const ctx = mockCtx();
+  const p = panel({ sfx: [{ text: 'BAM', x: 0.5, y: 0.6, w: 0.3, h: 0.2 }] });
+  drawPage(ctx, { template: 'd4a', panels: [p, panel(), panel(), panel()] }, { bitmaps: new Map(), measure, look });
+  assert.ok(ctx.calls.some((c) => c[0] === 'set:fillStyle' && c[1] === '#f6efdc'));
+  assert.ok(ctx.calls.some((c) => c[0] === 'set:lineWidth' && c[1] === 10));
+  assert.ok(ctx.calls.some((c) => c[0] === 'set:strokeStyle' && c[1] === '#ff0000'));
+  assert.ok(!names(ctx).includes('strokeText')); // no SFX drawn
+  const none = mockCtx();
+  drawPage(none, { template: 4, panels: [panel()] }, { bitmaps: new Map(), measure, look: { ...look, border: 0 } });
+  assert.ok(!names(none).includes('strokeRect'));
+});

@@ -1,4 +1,5 @@
 import { DEFAULTS } from '../core/defaults.js';
+import { normalizeComicSettings } from '../core/comicsettings.js';
 
 export const SETTINGS_KEY = 'komiks-ai:settings';
 const PROVIDERS = ['gemini', 'openai', 'pollinations']; // providers with keys/models
@@ -41,6 +42,7 @@ export function mergeSettings(raw) {
     comicCaps: typeof r.comicCaps === 'boolean' ? r.comicCaps : DEFAULTS.comicCaps,
     // Puter ("user pays"): on by default, used only after the user agreed once
     puter: { enabled: obj(r.puter).enabled !== false, consent: obj(r.puter).consent === true },
+    comic: normalizeComicSettings(r.comic), // "Komiks ko'rinishi" (page, panels, SFX, export, quality)
   };
 }
 

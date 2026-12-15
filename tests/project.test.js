@@ -96,3 +96,11 @@ test('import: a page whose panel count does not fit its template falls back to a
   assert.equal(d.template, 1);
   assert.equal(e.template, 4);
 });
+
+test('import validates the per-project page settings (project.page)', () => {
+  const p = createProject('S');
+  p.page = { preset: 'square', gutter: 500, bg: 'cream', evil: '<script>' };
+  assert.deepEqual(parseProjectFile(serializeProject(p, new Map())).project.page, { preset: 'square', gutter: 40, bg: 'cream' });
+  p.page = 'oops';
+  assert.equal('page' in parseProjectFile(serializeProject(p, new Map())).project, false);
+});

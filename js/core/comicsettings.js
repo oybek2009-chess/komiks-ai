@@ -1,0 +1,123 @@
+// "Komiks ko'rinishi" settings (settings.comic in localStorage, project.page per project).
+// Pure: defaults, validation and the derived values the layout, renderer and export use.
+// The defaults reproduce the original fixed page exactly (1600x2263, margin 48, gutter 24).
+import { INK } from './comicmath.js';
+
+export const PAGE_PRESETS = {
+  a4p: { label: 'A4 tik', width: 1600, height: 2263, pdf: { format: 'a4', orientation: 'portrait' } },
+  a4l: { label: 'A4 yotiq', width: 2263, height: 1600, pdf: { format: 'a4', orientation: 'landscape' } },
+  square: { label: '1:1', width: 1600, height: 1600, pdf: { format: [210, 210], orientation: 'portrait' } },
+  us: { label: 'US komiks', width: 1600, height: 2475, pdf: { format: [168.3, 260.4], orientation: 'portrait' } }, // 6.625 x 10.25 in
+  webtoon: { label: 'Webtoon', width: 800, height: 2000, pdf: { format: [210, 525], orientation: 'portrait' } },
+};
+export const PAGE_BGS = { white: '#ffffff', cream: '#f6efdc', black: '#000000' };
+export const ANGLE_LEVELS = { flat: 0, mid: 1, sharp: 1.5 };
+export const SFX_SIZES = { S: 0.75, M: 1, L: 1.3 };
+export const QUALITY_LONG = { fast: 768, balanced: 1024, best: 1536 };
+export const TEMPLATE_CHOICES = ['dyn', 1, 2, 3, 4, 6];
+
+export const LIMITS = {
+  margin: [0, 80], gutter: [4, 40], border: [0, 12], perPage: [2, 6],
+};
+
+export const COMIC_DEFAULTS = Object.freeze({
+  page: Object.freeze({ preset: 'a4p', margin: 48, gutter: 24, bg: 'white', bgCustom: '#ffffff' }),
+  panel: Object.freeze({ border: 6, borderColor: INK, angle: 'mid', template: 'dyn', perPage: 4 }),
+  sfx: Object.freeze({ enabled: true, size: 'M' }),
+  export: Object.freeze({ pngScale: 1, filename: '{nom}' }),
+  gen: Object.freeze({ quality: 'balanced' }),
+});
+
+const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const HEX = /^#[0-9a-f]{6}$/i;
+const color = (v, d) => (typeof v === 'string' && HEX.test(v.trim()) ? v.trim().toLowerCase() : d);
+const oneOf = (v, list, d) => (list.includes(v) ? v : d);
+function int(v, [lo, hi], d) {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+  return typeof n === 'number' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d;
+}
+
+export function normalizeComicSettings(raw) {
+  const r = obj(raw);
+  const D = COMIC_DEFAULTS;
+  const p = obj(r.page), k = obj(r.panel), s = obj(r.sfx), e = obj(r.export), g = obj(r.gen);
+  const tpl = TEMPLATE_CHOICES.includes(k.template) ? k.template : D.panel.template;
+  const name = typeof e.filename === 'string' && e.filename.trim() ? e.filename.trim().slice(0, 80) : D.export.filename;
+  return {
+    page: {
+      preset: oneOf(p.preset, Object.keys(PAGE_PRESETS), D.page.preset),
+      margin: int(p.margin, LIMITS.margin, D.page.margin),
+      gutter: int(p.gutter, LIMITS.gutter, D.page.gutter),
+      bg: oneOf(p.bg, [...Object.keys(PAGE_BGS), 'custom'], D.page.bg),
+      bgCustom: color(p.bgCustom, D.page.bgCustom),
+    },
+    panel: {
+      border: int(k.border, LIMITS.border, D.panel.border),
+      borderColor: color(k.borderColor, D.panel.borderColor),
+      angle: oneOf(k.angle, Object.keys(ANGLE_LEVELS), D.panel.angle),
+      template: tpl,
+      perPage: int(k.perPage, LIMITS.perPage, D.panel.perPage),
+    },
+    sfx: {
+      enabled: typeof s.enabled === 'boolean' ? s.enabled : D.sfx.enabled,
+      size: oneOf(s.size, Object.keys(SFX_SIZES), D.sfx.size),
+    },
+    export: {
+      pngScale: int(e.pngScale, [1, 3], D.export.pngScale),
+      filename: name,
+    },
+    gen: { quality: oneOf(g.quality, Object.keys(QUALITY_LONG), D.gen.quality) },
+  };
+}
+
+// project.page: per-project overrides of preset, gutter and background (validated on import).
+export function normalizeProjectPage(raw) {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out = {};
+  if (Object.keys(PAGE_PRESETS).includes(raw.preset)) out.preset = raw.preset;
+  const gutter = int(raw.gutter, LIMITS.gutter, null);
+  if (gutter !== null) out.gutter = gutter;
+  if (Object.keys(PAGE_BGS).includes(raw.bg)) out.bg = raw.bg;
+  return out;
+}
+
+// Page geometry for layout.js setPageConfig().
+export function pageConfig(comic, projectPage) {
+  const c = normalizeComicSettings(comic);
+  const o = normalizeProjectPage(projectPage) ?? {};
+  const preset = PAGE_PRESETS[o.preset ?? c.page.preset];
+  return { width: preset.width, height: preset.height, margin: c.page.margin, gutter: o.gutter ?? c.page.gutter, angle: ANGLE_LEVELS[c.panel.angle] };
+}
+
+export function pageBg(comic, projectPage) {
+  const c = normalizeComicSettings(comic);
+  const bg = normalizeProjectPage(projectPage)?.bg ?? c.page.bg;
+  return bg === 'custom' ? c.page.bgCustom : PAGE_BGS[bg];
+}
+
+// Drawing options shared by the comic screen and render.js.
+export function comicLook(comic, projectPage) {
+  const c = normalizeComicSettings(comic);
+  return { bg: pageBg(c, projectPage), border: c.panel.border, borderColor: c.panel.borderColor, sfx: c.sfx.enabled, sfxScale: SFX_SIZES[c.sfx.size] };
+}
+
+export const sfxScale = (size) => SFX_SIZES[size] ?? 1;
+export const qualityLongSide = (q) => QUALITY_LONG[q] ?? QUALITY_LONG.balanced;
+export const pdfFormat = (preset) => (PAGE_PRESETS[preset] ?? PAGE_PRESETS.a4p).pdf;
+
+const pad = (n) => String(n).padStart(2, '0');
+const slug = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+// File name from a pattern with {nom}, {sana} (YYYY-MM-DD), {sahifa}; only [a-z0-9-] survive.
+// A page export without {sahifa} gets '-sahifa-N' (the old name) so pages never overwrite each other.
+export function exportFileName(pattern, { name, date = new Date(), page } = {}, ext) {
+  const sana = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  let p = typeof pattern === 'string' && pattern.trim() ? pattern : '{nom}-{sana}';
+  if (page !== undefined && !p.includes('{sahifa}')) p += '-sahifa-{sahifa}';
+  const filled = p.replace(/\{nom\}/g, `\u0001${slug(name) || 'komiks'}\u0001`)
+    .replace(/\{sana\}/g, `\u0001${sana}\u0001`)
+    .replace(/\{sahifa\}/g, `\u0001${page ?? ''}\u0001`);
+  const out = slug(filled.replace(/\u0001/g, '-')).slice(0, 100).replace(/-+$/, '');
+  return `${out || 'komiks'}.${ext}`;
+}

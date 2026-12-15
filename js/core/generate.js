@@ -72,7 +72,7 @@ export async function generateComic(project, opts = {}) {
       if (project.defaultTemplate === DYNAMIC_DEFAULT) {
         // DINAMIK: ~4 panels a page, each page gets the dynamic layout that fits its direction.
         let at = 0, prev = null;
-        for (const n of paginate(panels.length)) {
+        for (const n of paginate(panels.length, settings.comic?.panel?.perPage)) {
           const slice = panels.slice(at, at + n);
           at += n;
           const template = DYNAMIC_COUNTS.includes(n)

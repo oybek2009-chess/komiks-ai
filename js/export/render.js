@@ -9,6 +9,9 @@ export const PANEL_FILL = '#e4e1d6';
 export const BORDER = 6;
 export const INSET_OUTLINE = 12; // dark outline under a 6px white ring (3px white each side of the edge)
 export const INSET_RING = 6;
+// Drawing options from "Komiks ko'rinishi" (comicsettings.js comicLook); these defaults draw the
+// original page exactly.
+export const DEFAULT_LOOK = Object.freeze({ bg: '#ffffff', border: BORDER, borderColor: INK, sfx: true, sfxScale: 1 });
 
 let measureCtx = null;
 
@@ -73,9 +76,10 @@ export function drawConnector(ctx, c) {
   ctx.stroke();
 }
 
-export function drawSfx(ctx, l) {
+export function drawSfx(ctx, l, scale = 1) {
   ctx.save();
   ctx.translate(l.cx, l.cy);
+  if (scale !== 1) ctx.scale(scale, scale); // SFX size setting: the word grows around its centre
   ctx.rotate((l.rot * Math.PI) / 180);
   ctx.transform(1, 0, Math.tan((l.skew * Math.PI) / 180), 1, 0, 0);
   ctx.font = `${l.weight} ${l.fontPx}px ${l.font}`;
@@ -96,12 +100,12 @@ function drawDialogue(ctx, panel, box, measure, upper) {
   for (const d of panel.dialogue ?? []) drawBubble(ctx, bubbleLayout(d, box.w, box.h, measure, { upper }));
 }
 
-function drawSfxList(ctx, panel, box, measure) {
-  const list = normalizeSfxList(panel.sfx);
+function drawSfxList(ctx, panel, box, measure, look) {
+  const list = look.sfx ? normalizeSfxList(panel.sfx) : [];
   if (!list.length) return;
   ctx.save();
   ctx.translate(box.x, box.y);
-  for (const s of list) drawSfx(ctx, sfxLayout(s, box.w, box.h, measure));
+  for (const s of list) drawSfx(ctx, sfxLayout(s, box.w, box.h, measure), look.sfxScale);
   ctx.restore();
 }
 
@@ -117,8 +121,9 @@ function drawImage(ctx, bmp, r) {
 
 // Draws a page onto ctx in page pixels. Source of truth for screen parity and export.
 // bitmaps: Map imageId -> drawable with width/height; measure(text, px, font) -> width.
-export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText, upper = false } = {}) {
-  const bg = pageBackground(page);
+export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText, upper = false, look = DEFAULT_LOOK } = {}) {
+  look = { ...DEFAULT_LOOK, ...look };
+  const bg = pageBackground(page, look.bg);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, PAGE.width, PAGE.height);
   const slots = pageSlots(page.template);
@@ -140,10 +145,12 @@ export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText
       ctx.translate(r.x, r.y);
       drawDialogue(ctx, panel, r, measure, upper);
       ctx.restore();
-      ctx.lineWidth = BORDER;
-      ctx.strokeStyle = INK;
-      ctx.strokeRect(r.x, r.y, r.w, r.h);
-      drawSfxList(ctx, panel, r, measure);
+      if (look.border > 0) {
+        ctx.lineWidth = look.border;
+        ctx.strokeStyle = look.borderColor;
+        ctx.strokeRect(r.x, r.y, r.w, r.h);
+      }
+      drawSfxList(ctx, panel, r, measure, look);
       continue;
     }
     ctx.save();
@@ -151,20 +158,21 @@ export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText
     ctx.clip();
     drawImage(ctx, bmp, r); // frameless panels: a clean borderless polygon clip, no fade
     ctx.restore();
-    if (!s.frameless) {
+    if (!s.frameless && look.border > 0) {
       ctx.lineJoin = 'miter';
       if (s.inset) {
+        // the inset's white ring over a dark outline, both in proportion to the border width
         polyPath(ctx, s.pts);
-        ctx.lineWidth = INSET_OUTLINE;
-        ctx.strokeStyle = INK;
+        ctx.lineWidth = (INSET_OUTLINE * look.border) / BORDER;
+        ctx.strokeStyle = look.borderColor;
         ctx.stroke();
-        ctx.lineWidth = INSET_RING;
+        ctx.lineWidth = (INSET_RING * look.border) / BORDER;
         ctx.strokeStyle = '#ffffff';
         ctx.stroke();
       } else {
         polyPath(ctx, s.pts);
-        ctx.lineWidth = BORDER;
-        ctx.strokeStyle = INK;
+        ctx.lineWidth = look.border;
+        ctx.strokeStyle = look.borderColor;
         ctx.stroke();
       }
     }
@@ -172,7 +180,7 @@ export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText
     ctx.translate(r.x, r.y);
     drawDialogue(ctx, panel, r, measure, upper);
     ctx.restore();
-    drawSfxList(ctx, panel, r, measure);
+    drawSfxList(ctx, panel, r, measure, look);
   }
 }
 
@@ -185,7 +193,7 @@ async function loadBitmap(getImage, id) {
 }
 
 // Renders a page to a new canvas (screen thumbnails and export).
-export async function renderPage(page, project, { getImage, scale = 1, upper = false } = {}) {
+export async function renderPage(page, project, { getImage, scale = 1, upper = false, look = DEFAULT_LOOK } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(PAGE.width * scale);
   canvas.height = Math.round(PAGE.height * scale);
@@ -198,7 +206,7 @@ export async function renderPage(page, project, { getImage, scale = 1, upper = f
       if (bmp) bitmaps.set(panel.imageId, bmp);
     }
   }
-  drawPage(ctx, page, { bitmaps, measure: measureText, upper });
+  drawPage(ctx, page, { bitmaps, measure: measureText, upper, look });
   for (const bmp of bitmaps.values()) bmp.close?.();
   return canvas;
 }

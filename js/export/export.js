@@ -1,11 +1,12 @@
 import { PAGE } from '../core/layout.js';
+import { exportFileName, pdfFormat, normalizeProjectPage } from '../core/comicsettings.js';
+import { useComicLook } from './look.js';
 import { serializeProject } from '../core/project.js';
 import { projectImageIds } from '../store/imagerefs.js';
 import { getImage } from '../store/db.js';
 import { renderPage } from './render.js';
-import { loadSettings } from '../store/settings.js';
 import { bytesToDataUrl } from './imagedata.js';
-import { pngName, pdfName, jsonName } from './names.js';
+import { jsonName } from './names.js';
 
 // Exact version with Subresource Integrity: a changed CDN file is refused by the browser.
 const JSPDF_URL = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
@@ -32,8 +33,9 @@ const toBlob = (canvas, type, q) => new Promise((res, rej) =>
 export async function downloadPagePNG(project, pageIndex) {
   const page = exportPages(project)[pageIndex];
   if (!page) throw new Error('Sahifa topilmadi');
-  const canvas = await renderPage(page, project, { getImage, scale: 1, upper: loadSettings().comicCaps });
-  downloadBlob(await toBlob(canvas, 'image/png'), pngName(project.name, pageIndex));
+  const { look, caps, comic } = useComicLook(project);
+  const canvas = await renderPage(page, project, { getImage, scale: comic.export.pngScale, upper: caps, look });
+  downloadBlob(await toBlob(canvas, 'image/png'), exportFileName(comic.export.filename, { name: project.name, page: pageIndex + 1 }, 'png'));
 }
 
 let jsPdfPromise = null;
@@ -59,15 +61,18 @@ export async function downloadPDF(project) {
   const pages = exportPages(project);
   if (!pages.length) throw new Error("Sahifalar yo'q");
   const JsPDF = await loadJsPdf();
-  const doc = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+  const { look, caps, comic } = useComicLook(project);
+  // the PDF page matches the comic page preset (A4 portrait by default)
+  const { format, orientation } = pdfFormat(normalizeProjectPage(project.page)?.preset ?? comic.page.preset);
+  const doc = new JsPDF({ unit: 'mm', format, orientation });
   const w = doc.internal.pageSize.getWidth();
   const h = (w * PAGE.height) / PAGE.width; // keep comic page aspect
   for (let i = 0; i < pages.length; i++) {
-    const canvas = await renderPage(pages[i], project, { getImage, scale: 1, upper: loadSettings().comicCaps });
-    if (i) doc.addPage();
+    const canvas = await renderPage(pages[i], project, { getImage, scale: 1, upper: caps, look });
+    if (i) doc.addPage(format, orientation);
     doc.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, w, h);
   }
-  doc.save(pdfName(project.name));
+  doc.save(exportFileName(comic.export.filename, { name: project.name }, 'pdf'));
 }
 
 async function blobToDataURL(blob) {

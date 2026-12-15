@@ -3,6 +3,7 @@ import { remapImageIds } from '../store/imagerefs.js';
 import { createProject, parseProjectFile, uid, BAD_FILE_MESSAGE } from '../core/project.js';
 import { coverImageId, projectInitial, nameFromIdea, clampPanelCount } from '../core/uihelpers.js';
 import { DEFAULTS } from '../core/defaults.js';
+import { loadSettings } from '../store/settings.js';
 import { downloadProjectJSON, withBusy } from '../export/export.js';
 import { confirmDialog, toast } from './dialogs.js';
 import { el, field, chipGroup, screenTitle, subline, requestAutoStart, templateChips } from './common.js';
@@ -159,7 +160,7 @@ export async function render(container, ctx) {
   const count = el('input', { type: 'number', min: 1, max: 24, value: 8 });
   count.setAttribute('aria-label', 'Kadrlar soni (1-24)');
   count.onchange = () => { count.value = clampPanelCount(count.value); };
-  let template = 'dyn';
+  let template = loadSettings().comic.panel.template; // "Komiks ko'rinishi" default template
   const templates = chipGroup('Sahifa shabloni', templateChips(), template, (n) => { template = n; }, { small: true });
   const lang = el('select');
   lang.setAttribute('aria-label', 'Til');

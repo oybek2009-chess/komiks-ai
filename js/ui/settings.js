@@ -4,6 +4,7 @@ import { el, screenTitle, subline } from './common.js';
 import { icon, iconButton } from './icons.js';
 import { puterSignIn, puterSignOut, puterStatus } from '../ai/providers/puter.js';
 import { savePuterConsent } from './puterConsent.js';
+import { mountComicSettings } from './comicSettings.js';
 
 const LABELS = { server: 'Komiks server', gemini: 'Gemini', openai: 'OpenAI', pollinations: 'Pollinations' };
 
@@ -126,11 +127,9 @@ export function render(container) {
   const lang = el('select', {});
   for (const [v, t] of [['uz', "O'zbekcha"], ['ru', 'Ruscha'], ['en', 'Inglizcha']]) lang.append(el('option', { value: v, textContent: t, selected: v === s.language }));
   const paid = el('input', { type: 'checkbox', checked: s.askBeforePaid });
-  const caps = el('input', { type: 'checkbox', checked: s.comicCaps });
   const general = section('Umumiy',
     el('label', { className: 'field' }, el('span', { textContent: 'Til' }), lang),
-    el('label', { className: 'check' }, paid, el('span', { textContent: "Pullik provayderga o'tishdan oldin so'rash" })),
-    el('label', { className: 'check' }, caps, el('span', { textContent: 'Komiks harflari (BOSH HARF)' })));
+    el('label', { className: 'check' }, paid, el('span', { textContent: "Pullik provayderga o'tishdan oldin so'rash" })));
 
   const save = el('button', { type: 'button', className: 'primary', textContent: 'Saqlash' });
   save.onclick = () => {
@@ -142,11 +141,13 @@ export function render(container) {
       language: lang.value,
       askBeforePaid: paid.checked,
       puter: loadSettings().puter, // saved by its own controls
-      comicCaps: caps.checked,
+      // the "Komiks ko'rinishi" part autosaves itself; keep what it stored
+      comicCaps: loadSettings().comicCaps,
+      comic: loadSettings().comic,
     };
     try { saveSettings(next); toast('Sozlamalar saqlandi', 'ok'); } catch { toast('Saqlab bo\'lmadi', 'error'); }
   };
-  form.append(keys, server, orderCard, puterCard, models, general, el('div', { className: 'save-bar' }, save));
+  form.append(keys, server, orderCard, puterCard, models, general, el('div', { className: 'save-bar' }, save), mountComicSettings());
 
   const root = el('section', { className: 'screen screen-settings' }, screenTitle('Sozlamalar'),
     subline('> kalitlar faqat shu brauzerda // 4 provayder'), form);

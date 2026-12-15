@@ -1,4 +1,19 @@
+// The page in page pixels. Mutable: setPageConfig() applies the "Komiks ko'rinishi" settings
+// (comicsettings.js pageConfig); everything reads PAGE at call time. Defaults = the original page.
 export const PAGE = { width: 1600, height: 2263, margin: 48, gutter: 24 };
+let ANGLE = 1; // dynamic cut slant: 0 straight, 1 as designed, 1.5 sharper
+let IMAGE_LONG = 1024; // long side of generated images where the provider takes any size
+
+export function setImageQuality(long = 1024) { IMAGE_LONG = long; }
+
+export function setPageConfig({ width = 1600, height = 2263, margin = 48, gutter = 24, angle = 1 } = {}) {
+  const next = { width, height, margin, gutter };
+  if (Object.keys(next).every((k) => PAGE[k] === next[k]) && ANGLE === angle) return false;
+  Object.assign(PAGE, next);
+  ANGLE = angle;
+  cache.clear();
+  return true;
+}
 
 const OPENAI_SIZES = [
   { width: 1024, height: 1024, aspect: '1:1' },
@@ -52,7 +67,7 @@ function nearest(rect, candidates, ratio) {
   return best;
 }
 
-function scaleLong(ratio, long = 1024) {
+function scaleLong(ratio, long = IMAGE_LONG) {
   return ratio >= 1
     ? { width: long, height: Math.round(long / ratio) }
     : { width: Math.round(long * ratio), height: long };
@@ -135,8 +150,17 @@ const CW = () => PAGE.width - 2 * PAGE.margin;
 const CH = () => PAGE.height - 2 * PAGE.margin;
 const toPx = (u, v) => [PAGE.margin + u * CW(), PAGE.margin + v * CH()];
 
+// The cut's two ends, its slant scaled by ANGLE around its middle (kept inside the content).
+function cutEnds([a, b]) {
+  if (ANGLE === 1) return [a, b];
+  const m = (a + b) / 2, d = ((b - a) / 2) * ANGLE;
+  const c = (v) => Math.min(0.96, Math.max(0.04, v));
+  return [c(m - d), c(m + d)];
+}
+
 function cutLine(n) {
-  return n.t === 'H' ? [toPx(0, n.p[0]), toPx(1, n.p[1])] : [toPx(n.p[0], 0), toPx(n.p[1], 1)];
+  const [p1, p2] = cutEnds(n.p);
+  return n.t === 'H' ? [toPx(0, p1), toPx(1, p2)] : [toPx(p1, 0), toPx(p2, 1)];
 }
 
 // Sutherland-Hodgman: keep the part of a convex polygon where sign * distance(line) >= off.
@@ -263,15 +287,17 @@ export function dynamicVariants(count) {
   return out;
 }
 
-export function pageBackground(page) {
-  return page?.bg === 'black' ? '#000000' : '#ffffff';
+// A page's own black background wins; otherwise the comic's page colour (white by default).
+export function pageBackground(page, base = '#ffffff') {
+  return page?.bg === 'black' ? '#000000' : base;
 }
 
 // Panels per page for a dynamic comic: about 4, always 2..6 (a lone panel gets a page of 1).
-export function paginate(n) {
+export function paginate(n, perPage = 4) {
   if (n <= 0) return [];
   if (n === 1) return [1];
-  let pages = Math.max(1, Math.round(n / 4));
+  const per = Math.min(6, Math.max(2, Math.round(Number(perPage)) || 4));
+  let pages = Math.max(1, Math.round(n / per));
   while (Math.ceil(n / pages) > 6) pages++;
   while (pages > 1 && Math.floor(n / pages) < 2) pages--;
   const base = Math.floor(n / pages), extra = n % pages;

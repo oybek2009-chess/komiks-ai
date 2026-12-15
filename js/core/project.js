@@ -1,4 +1,5 @@
 import { DEFAULTS } from './defaults.js';
+import { normalizeProjectPage } from './comicsettings.js';
 import { isTemplate, isDynamic, pageSlots, dynamicVariants, DYNAMIC_COUNTS } from './layout.js';
 import { normalizeSfxList } from './comicmath.js';
 
@@ -54,6 +55,8 @@ export function parseProjectFile(text) {
   if (project.defaultTemplate !== undefined && project.defaultTemplate !== 'dyn' && !DEFAULTS.templates.includes(project.defaultTemplate)) {
     project.defaultTemplate = 'dyn';
   }
+  const page = normalizeProjectPage(project.page); // per-project page size / gutter / background
+  if (page) project.page = page; else delete project.page;
   return { project, images };
 }
 
