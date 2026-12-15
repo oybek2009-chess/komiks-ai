@@ -72,9 +72,9 @@ export function chipGroup(label, options, current, onPick, { small = false, disa
 
 // Screen <h1> with its nav-order section number (rendered as a "/0N" prefix by CSS).
 const SECTION_NUMS = { Loyihalar: '01', Ssenariy: '02', Personajlar: '03', Uslub: '04', Komiks: '05', Sozlamalar: '06' };
-export function screenTitle(text) {
+export function screenTitle(text, num = SECTION_NUMS[text]) {
   const h = el('h1', { textContent: text });
-  if (SECTION_NUMS[text]) h.dataset.num = SECTION_NUMS[text];
+  if (num) h.dataset.num = num;
   return h;
 }
 

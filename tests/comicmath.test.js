@@ -51,7 +51,7 @@ test('templateOptions offers only templates with enough slots', () => {
 });
 
 const proj = (statuses, target = 8) => ({
-  panelCountTarget: target,
+  panelCountTarget: target, script: 'bor', // a script exists: the plan only draws
   pages: [{ panels: statuses.map((s) => ({ status: s })) }],
 });
 

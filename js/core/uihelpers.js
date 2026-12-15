@@ -119,3 +119,12 @@ export function storageSegments(used, quota, n) {
   if (!(quota > 0) || !(used > 0)) return 0;
   return Math.min(n, Math.max(1, Math.round((used / quota) * n)));
 }
+
+// Project name from the idea: whitespace collapsed, at most 40 chars cut on a word boundary.
+export function nameFromIdea(idea) {
+  const s = String(idea ?? '').replace(/\s+/g, ' ').trim();
+  if (!s) return 'Yangi komiks';
+  if (s.length <= 40) return s;
+  const space = s.slice(0, 41).lastIndexOf(' ');
+  return `${space >= 15 ? s.slice(0, space) : s.slice(0, 40)}…`;
+}

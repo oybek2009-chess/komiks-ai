@@ -205,3 +205,26 @@ button.save-btn.is-saved::after { content: none; }
 .review-text .line-text { padding-left: 6px; border-left: 2px solid #1d1d28; }
 @media (hover: none) { .panel .review-text { padding-bottom: 46px; } }
 .auto-tag { padding: 2px 6px; border: 1px solid var(--line); color: var(--text); font: 700 .62rem/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* projects: one-step "Yangi komiks" hero + how-it-works strip */
+.idea-hero { display: grid; gap: 14px; padding: 16px; border: 1px solid var(--line); background: var(--surface); }
+.idea-hero .field { margin: 0; }
+.idea-hero textarea { font-size: 1.05rem; min-height: 110px; }
+.idea-hero .settings-row { margin: 0; }
+.make-btn { width: 100%; padding: 18px 24px; font-size: 1rem; }
+.hero-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 12px; }
+.how { margin: 8px 0 28px; }
+.how-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); }
+.how-steps li { display: grid; gap: 4px; padding: 14px 16px; border-right: 1px solid var(--line); }
+.how-steps li:last-child { border-right: 0; }
+.how-num { font: 800 .8rem/1 var(--mono); color: var(--accent); letter-spacing: 0.06em; }
+.how-steps strong { font: 700 .8rem/1.3 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
+.how-hint { color: var(--muted); font-size: .85rem; }
+.how-note { margin: 10px 0 0; color: var(--muted); font-size: .85rem; }
+.how-note b { color: var(--text); font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.06em; font-size: .75rem; }
+.list-title { margin: 0 0 12px; }
+@media (max-width: 719px) {
+  .how-steps { grid-template-columns: 1fr; }
+  .how-steps li { border-right: 0; border-bottom: 1px solid var(--line); }
+  .how-steps li:last-child { border-bottom: 0; }
+}

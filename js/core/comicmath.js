@@ -74,7 +74,8 @@ export function confirmPlan(project, settings, providers, mode) {
     return { count: 0, paid: null, message: "Ssenariy kadrlarga bo'linadi va shu yerda to'xtaydi: rasmlar keyin chiziladi." };
   }
   const count = imageCount(project, mode);
-  const lines = [`${count} ta rasm chiziladi.`];
+  const writesScript = mode === 'all' && !project.script?.trim();
+  const lines = [writesScript ? `Ssenariy yoziladi va ${count} ta rasm chiziladi.` : `${count} ta rasm chiziladi.`];
   if (mode === 'all' && (project.pages ?? []).some((pg) => pg.panels?.length)) {
     lines.push('Mavjud kadrlar va rasmlar qayta yaratiladi.');
   }
@@ -174,4 +175,26 @@ export function bubbleLayout(d, panelW, panelH, measure) {
   const top = text.y + (text.h - fit.lines.length * lh) / 2;
   const lines = fit.lines.map((t, i) => ({ text: t, x: text.x + text.w / 2, y: top + (i + 0.5) * lh }));
   return { x: d.x * panelW, y: d.y * panelH, w, h, shapes, fontPx: fit.fontPx, overflow: fit.overflow, lines };
+}
+
+// Steps a generation run goes through (matches generate.js): the script is written only by a
+// full run without one, the split only by mode 'all'; sheets and images always.
+export function runSteps(project, mode) {
+  if (mode !== 'all') return ['characters', 'images'];
+  return project.script?.trim() ? ['split', 'characters', 'images'] : ['script', 'split', 'characters', 'images'];
+}
+
+const STAGE_LABELS = {
+  script: () => 'SSENARIY YOZILMOQDA',
+  split: () => "KADRLARGA BO'LINMOQDA",
+  characters: () => 'PERSONAJLAR CHIZILMOQDA',
+  images: (p) => `RASMLAR ${p.done}/${p.total}`,
+};
+
+// Action-bar label for a progress event, e.g. "4/4 RASMLAR 3/8".
+export function stageLabel(progress, steps) {
+  const label = STAGE_LABELS[progress.stage];
+  if (!label) return String(progress.stage ?? '').toUpperCase();
+  const i = steps.indexOf(progress.stage);
+  return i < 0 ? label(progress) : `${i + 1}/${steps.length} ${label(progress)}`;
 }

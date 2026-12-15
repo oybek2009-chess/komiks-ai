@@ -1,5 +1,5 @@
 import { PAGE, panelRects } from '../core/layout.js';
-import { confirmPlan, runActions, templateOptions } from '../core/comicmath.js';
+import { confirmPlan, runActions, templateOptions, runSteps, stageLabel } from '../core/comicmath.js';
 import { generateComic } from '../core/generate.js';
 import { PROVIDERS } from '../ai/providers/index.js';
 import { getImage, saveImage, saveProject, imageURL } from '../store/db.js';
@@ -12,12 +12,6 @@ import { el, chipGroup, projectScreen, takeAutoStart, projectChanged, subline } 
 import { reviewState } from '../core/uihelpers.js';
 import { icon, iconButton, busyTarget } from './icons.js';
 
-const STAGES = {
-  script: 'Ssenariy yozilmoqda',
-  split: "Kadrlarga bo'linmoqda",
-  characters: 'Personajlar chizilmoqda',
-  images: 'Rasmlar chizilmoqda',
-};
 const TITLES = {
   all: 'Butun komiksni yaratish?',
   images: 'Rasmlarni chizish?',
@@ -163,13 +157,23 @@ export async function render(container, ctx) {
       pdf.disabled = locked() || !pages.length;
     }
 
+    let steps = [];
+    function focusFirstPage() {
+      const first = pagesBox.querySelector('.page-wrap');
+      if (!first) return;
+      first.tabIndex = -1;
+      first.focus({ preventScroll: true });
+      first.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    }
+
     function onProgress(p) {
       if (disposed) return;
       bar.max = Math.max(1, p.total);
       bar.value = p.done;
       rendering.textContent = `>RENDERING… ${Math.round((p.done / Math.max(1, p.total)) * 100)}%`;
-      stage.textContent = `${STAGES[p.stage] ?? p.stage}${p.total > 1 ? ` ${p.done}/${p.total}` : ''}${p.provider ? ` (${p.provider})` : ''}`;
-      status.textContent = p.message ?? '';
+      stage.textContent = stageLabel(p, steps);
+      // script/split messages are just stage names; later messages are errors worth showing
+      status.textContent = p.stage === 'script' || p.stage === 'split' ? '' : p.message ?? '';
       draw();
     }
 
@@ -184,6 +188,8 @@ export async function render(container, ctx) {
       await save.now();
       if (disposed || locked()) return;
       abort = new AbortController();
+      steps = runSteps(project, panelIds ? 'images' : mode);
+      const fullRun = steps[0] === 'script';
       progress.hidden = false;
       big.hidden = true;
       setMenu(false);
@@ -200,6 +206,7 @@ export async function render(container, ctx) {
         if (disposed) return;
         if (failed) toast(`${failed} ta rasm chizilmadi`, 'error');
         else if (!project.pages.some((pg) => pg.panels.some((p) => p.status === 'done'))) toast("Kadrlar tayyor. Rasmlarni chizishingiz mumkin", 'ok');
+        else if (fullRun) { toast('Komiks tayyor!', 'ok'); focusFirstPage(); }
         else toast('Tayyor', 'ok');
       } catch (e) {
         if (disposed) return;

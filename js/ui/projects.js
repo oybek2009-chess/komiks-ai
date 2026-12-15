@@ -1,9 +1,10 @@
 import { listProjects, getProject, saveProject, deleteProject, saveImage, imageURL } from '../store/db.js';
 import { createProject, parseProjectFile, uid, BAD_FILE_MESSAGE } from '../core/project.js';
-import { coverImageId, projectInitial } from '../core/uihelpers.js';
+import { coverImageId, projectInitial, nameFromIdea, clampPanelCount } from '../core/uihelpers.js';
+import { DEFAULTS } from '../core/defaults.js';
 import { downloadProjectJSON, withBusy } from '../export/export.js';
 import { confirmDialog, toast } from './dialogs.js';
-import { el, screenTitle, subline } from './common.js';
+import { el, field, chipGroup, screenTitle, subline, requestAutoStart } from './common.js';
 import { statusCard } from './statusCard.js';
 import { iconButton, busyTarget } from './icons.js';
 
@@ -86,15 +87,31 @@ export async function render(container, ctx) {
       ? el('div', { className: 'masonry' }, ...list.map((p, i) => card(p, i)))
       : el('div', { className: 'empty-state' },
         el('h2', { textContent: 'Birinchi komiksingizni yarating' }),
-        el('p', { textContent: "Hali loyiha yo'q. Yangisini yarating yoki import qiling." }),
-        el('button', { className: 'primary', textContent: 'Yangi komiks yaratish', onclick: create }));
+        el('p', { textContent: "Hali loyiha yo'q. Yuqorida g'oyani yozing va Komiks yaratish tugmasini bosing yoki import qiling." }),
+        el('button', { className: 'primary', textContent: "G'oya yozish", onclick: () => idea.focus() }));
     root.querySelector('.list')?.replaceWith(box);
     box.classList.add('list');
   }
 
-  async function create() {
-    const name = nameInput.value.trim() || 'Yangi komiks';
-    const project = createProject(name);
+  // One step: project from the idea -> Komiks screen, which confirms once and runs
+  // script -> panels -> character sheets -> images (generateComic writes the script first).
+  async function createFull() {
+    const text = idea.value.trim();
+    if (!text) { toast("Avval g'oyani yozing", 'error'); idea.focus(); return; }
+    const project = createProject(nameFromIdea(text));
+    project.idea = text;
+    project.panelCountTarget = clampPanelCount(count.value);
+    project.defaultTemplate = template;
+    project.pages[0].template = template;
+    project.language = lang.value;
+    await saveProject(project);
+    requestAutoStart(project.id);
+    ctx.navigate('comic', project.id);
+  }
+
+  // Advanced path: an empty project, script written by hand on the Script screen.
+  async function createBlank() {
+    const project = createProject('Yangi komiks');
     await saveProject(project);
     ctx.navigate('script', project.id);
   }
@@ -132,23 +149,51 @@ export async function render(container, ctx) {
     }
   }
 
-  const nameInput = el('input', { type: 'text', placeholder: 'Loyiha nomi', maxLength: 80 });
-  nameInput.setAttribute('aria-label', 'Loyiha nomi');
-  nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') create(); });
+  const idea = el('textarea', { rows: 4, placeholder: "Masalan: 1000-darajali qahramon qayta tug'ilib, 1-sinfga boradi" });
+  idea.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) createFull(); });
+  const count = el('input', { type: 'number', min: 1, max: 24, value: 8 });
+  count.setAttribute('aria-label', 'Kadrlar soni (1-24)');
+  count.onchange = () => { count.value = clampPanelCount(count.value); };
+  let template = 4;
+  const templates = chipGroup('Sahifa shabloni', DEFAULTS.templates.map((n) => [n, String(n)]), template, (n) => { template = n; }, { small: true });
+  const lang = el('select');
+  lang.setAttribute('aria-label', 'Til');
+  for (const [v, t] of [['uz', "O'zbekcha"], ['en', 'English'], ['ru', 'Русский']]) lang.append(el('option', { value: v, textContent: t, selected: v === DEFAULTS.language }));
+  const opt = (label, control) => el('div', { className: 'setting' }, el('span', { className: 'pill-label', textContent: label }), control);
+  const steps = [
+    ["G'oya yozing", "Bir-ikki gap yetarli: kim, qayerda, nima bo'ladi."],
+    ['Komiks yaratish tugmasini bosing', "AI ssenariy yozadi, kadrlarga bo'ladi, personajlar va rasmlarni chizadi."],
+    ['Tayyor — tahrirlang, PNG/PDF yuklang', "Matn va rasmlarni o'zgartiring, sahifalarni yuklab oling."],
+  ];
+  const how = el('section', { className: 'how' },
+    el('h2', { className: 'visually-hidden', textContent: 'Qanday ishlaydi?' }),
+    el('ol', { className: 'how-steps' }, ...steps.map(([t, hint], i) => el('li', {},
+      el('span', { className: 'how-num', textContent: `/${i + 1}`, ariaHidden: 'true' }),
+      el('strong', { textContent: t }), el('span', { className: 'how-hint', textContent: hint })))),
+    el('p', { className: 'how-note' }, el('b', { textContent: 'Qanday ishlaydi? ' }),
+      "Pufakchalardagi matnni Komiks sahifasida kadr ustidagi Tahrir tugmasini bosib tahrirlash mumkin; pufakchalarni sudrab joyini o'zgartiring."));
   const fileInput = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
   fileInput.addEventListener('change', onImport);
 
   root.append(
     el('div', { className: 'hero' },
       el('div', { className: 'hero-main' },
-        screenTitle('Loyihalar'),
+        screenTitle('Yangi komiks', '01'),
         sub,
-        el('div', { className: 'hero-form' },
-          nameInput,
-          el('button', { className: 'primary', textContent: 'Yaratish', onclick: create }),
+        el('div', { className: 'idea-hero' },
+          field("G'oya", idea),
+          el('div', { className: 'settings-row' },
+            opt('Kadrlar soni', el('div', { className: 'count-pill' }, count)),
+            opt('Shablon', templates),
+            opt('Til', el('div', { className: 'select-pill' }, lang))),
+          el('button', { className: 'primary big make-btn', textContent: 'Komiks yaratish', onclick: createFull })),
+        el('div', { className: 'hero-links' },
           el('button', { textContent: 'Import .json', onclick: () => fileInput.click() }),
+          el('button', { type: 'button', className: 'link-btn', textContent: "Bo'sh loyiha (ssenariyni o'zim yozaman)", onclick: createBlank }),
           fileInput)),
       status.el),
+    how,
+    el('h2', { className: 'list-title', textContent: 'Loyihalar' }),
     el('div', { className: 'list' }));
   await refresh();
 }
