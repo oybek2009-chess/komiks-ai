@@ -43,7 +43,8 @@ export function createChain({ providers, order, settings, confirmPaid, onSwitch 
             if (exhausted.has(id)) break;
             continue;
           }
-          if (e.kind !== 'blocked' && e.kind !== 'badrequest') exhausted.add(id);
+          // a refused prompt or an oversized request says nothing about the provider itself
+          if (!['blocked', 'badrequest', 'toolarge'].includes(e.kind)) exhausted.add(id);
           break;
         }
       }

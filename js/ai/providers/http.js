@@ -83,3 +83,12 @@ export async function readJson(res, provider) {
 }
 
 export const readBlob = (res) => readBody(res, (r) => r.blob());
+
+// An image body; anything else (an HTML error page served with 200) is a server error.
+export async function readImage(res, provider) {
+  const blob = await readBlob(res);
+  if (blob.size && !/^image\//i.test(blob.type)) {
+    throw new ProviderError(`${provider}: not an image (${blob.type || 'unknown type'})`, { provider, kind: 'server' });
+  }
+  return blob;
+}

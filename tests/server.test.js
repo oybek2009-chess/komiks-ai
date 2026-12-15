@@ -139,3 +139,26 @@ test('default pollinations models are vendor-prefixed and sent as-is in the JSON
   await server.generateText('hi', { settings: { proxyUrl: 'https://proxy.example', models: {} } });
   assert.equal(JSON.parse(calls[1].init.body).model, 'openai/gpt-5.4-nano');
 });
+
+test('image: a 413 from the gemini route (ref too large) still falls back to pollinations, with a warning', async () => {
+  mock((url) => (url.endsWith('/gemini/generate')
+    ? json({ error: 'too_large' }, 413)
+    : new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/jpeg' } })));
+  const warn = console.warn;
+  const warned = [];
+  console.warn = (...a) => warned.push(a.join(' '));
+  try {
+    const blob = await server.generateImage('draw', { settings, rect, refs: [new Blob(['r'], { type: 'image/png' })] });
+    assert.equal(blob.size, 3);
+  } finally { console.warn = warn; }
+  assert.equal(calls[1].url, 'https://proxy.example/pollinations/image');
+  assert.equal(warned.length, 1);
+  assert.match(warned[0], /413|too large/i);
+});
+
+test('image: a non-image body from the pollinations route is a server error', async () => {
+  mock((url) => (url.endsWith('/gemini/generate')
+    ? json({ error: 'x' }, 503)
+    : new Response('<html/>', { status: 200, headers: { 'content-type': 'text/html' } })));
+  await assert.rejects(server.generateImage('draw', { settings, rect }), (e) => e instanceof ProviderError && e.kind === 'server');
+});

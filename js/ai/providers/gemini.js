@@ -1,6 +1,7 @@
 import { DEFAULTS } from '../../core/defaults.js';
 import { imageSizeFor } from '../../core/layout.js';
 import { request, blocked, b64ToBlob, blobToB64, readJson } from './http.js';
+import { shrinkRefs } from './refimage.js';
 
 const ID = 'gemini';
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
@@ -26,7 +27,7 @@ export function parseText(data, provider = ID) {
 export async function buildImageBody(prompt, refs, rect) {
   const { aspect } = imageSizeFor(rect, ID);
   const parts = [];
-  for (const r of refs) parts.push({ inlineData: { mimeType: r.type || 'image/png', data: await blobToB64(r) } });
+  for (const r of await shrinkRefs(refs)) parts.push({ inlineData: { mimeType: r.type || 'image/png', data: await blobToB64(r) } });
   parts.push({ text: prompt });
   return {
     contents: [{ role: 'user', parts }],

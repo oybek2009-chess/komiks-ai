@@ -232,3 +232,31 @@ test('pollinations direct image: slash in model is URL-encoded in the query', as
   await pollinations.generateImage('cat', { settings: { keys: { pollinations: 'tok-1234' }, models: { pollinations: { image: 'black-forest-labs/flux.1-schnell' } } }, rect });
   assert.ok(calls[0].url.includes('model=black-forest-labs%2Fflux.1-schnell'));
 });
+
+test('pollinations: a non-image body (e.g. an HTML error page with 200) is a server error', async () => {
+  const tokSettings2 = { keys: { pollinations: 'TOK' }, models: settings.models };
+  mock(() => new Response('<html>oops</html>', { status: 200, headers: { 'content-type': 'text/html' } }));
+  await assert.rejects(pollinations.generateImage('cat', { settings: tokSettings2, rect }),
+    (e) => e instanceof ProviderError && e.kind === 'server' && e.provider === 'pollinations');
+});
+
+test('refFitSize: longest side at most 512, aspect kept, never upscaled', async () => {
+  const { refFitSize, REF_MAX, REF_QUALITY } = await import('../js/ai/providers/refimage.js');
+  assert.equal(REF_MAX, 512);
+  assert.equal(REF_QUALITY, 0.85);
+  assert.deepEqual(refFitSize(2048, 1024), { width: 512, height: 256 });
+  assert.deepEqual(refFitSize(1000, 3000), { width: 171, height: 512 });
+  assert.deepEqual(refFitSize(300, 200), { width: 300, height: 200 });
+  assert.deepEqual(refFitSize(5000, 1), { width: 512, height: 1 });
+});
+
+test('shrinkRef without createImageBitmap (Node) passes the blob through', async () => {
+  const { shrinkRef } = await import('../js/ai/providers/refimage.js');
+  const b = new Blob(['x'], { type: 'image/png' });
+  assert.equal(await shrinkRef(b), b);
+});
+
+test('classifyHttp: 413 is its own kind', async () => {
+  const { classifyHttp } = await import('../js/ai/errors.js');
+  assert.equal(classifyHttp('server', 413, 'too large').kind, 'toolarge');
+});

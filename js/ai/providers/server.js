@@ -1,11 +1,11 @@
 import { DEFAULTS } from '../../core/defaults.js';
 import { imageSizeFor } from '../../core/layout.js';
 import { ProviderError } from '../errors.js';
-import { request, blocked, readJson, readBlob } from './http.js';
+import { request, blocked, readJson, readImage } from './http.js';
 import { buildTextBody, parseText, buildImageBody, parseImage } from './gemini.js';
 
 const ID = 'server';
-const FALLBACK_KINDS = new Set(['quota', 'auth', 'server', 'network', 'timeout']);
+const FALLBACK_KINDS = new Set(['quota', 'auth', 'server', 'network', 'timeout', 'toolarge']);
 
 const proxy = (s) => String(String(s?.proxyUrl ?? '').trim() || DEFAULTS.proxyUrl || '').trim().replace(/\/+$/, '');
 const model = (s, p, kind) => s?.models?.[p]?.[kind] || DEFAULTS.models[p][kind];
@@ -39,6 +39,8 @@ async function withFallback(primary, secondary) {
     return await primary();
   } catch (err) {
     if (!(err instanceof ProviderError) || err.rateLimited || !FALLBACK_KINDS.has(err.kind)) throw err;
+    // the proxy refused the body size: the fallback route drops the reference images
+    if (err.kind === 'toolarge') console.warn('Komiks server: request too large (413), using the route without references');
     return secondary();
   }
 }
@@ -72,7 +74,7 @@ export default {
         const { width, height } = imageSizeFor(rect, 'pollinations');
         const body = { prompt, width, height, model: model(settings, 'pollinations', 'image') };
         if (seed != null) body.seed = seed;
-        const blob = await readBlob(await post(settings, '/pollinations/image', body, signal));
+        const blob = await readImage(await post(settings, '/pollinations/image', body, signal), ID);
         if (!blob.size) throw blocked(ID, 'empty image');
         return blob;
       });

@@ -1,6 +1,7 @@
 import { DEFAULTS } from '../../core/defaults.js';
 import { imageSizeFor } from '../../core/layout.js';
 import { request, blocked, b64ToBlob, readJson } from './http.js';
+import { shrinkRefs } from './refimage.js';
 
 const ID = 'openai';
 const BASE = 'https://api.openai.com/v1';
@@ -42,7 +43,7 @@ export default {
       fd.append('model', m);
       fd.append('prompt', prompt);
       fd.append('size', size);
-      refs.forEach((r, i) => fd.append('image[]', r, `ref${i}.png`));
+      (await shrinkRefs(refs)).forEach((r, i) => fd.append('image[]', r, `ref${i}.${/jpe?g/.test(r.type) ? 'jpg' : 'png'}`));
       url = `${BASE}/images/edits`;
       init = { method: 'POST', headers: { Authorization: `Bearer ${k}` }, body: fd };
     } else {
