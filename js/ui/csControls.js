@@ -72,3 +72,14 @@ export function textField(label, get, set, { max = 200, placeholder = '' } = {})
   const sync = () => { if (document.activeElement !== input) input.value = get(); };
   return { row: labelled(el('label', { className: 'field cs-text' }, el('span', { textContent: label }), input), label), sync };
 }
+
+// Drop-down list (options: [[value, text]]); the value keeps its type (JSON in the option value).
+export function choice(label, options, get, set) {
+  const select = el('select', { className: 'cs-select' });
+  select.setAttribute('aria-label', label);
+  for (const [v, t] of options) select.append(el('option', { value: JSON.stringify(v), textContent: t }));
+  select.onchange = () => set(JSON.parse(select.value));
+  const sync = () => { select.value = JSON.stringify(get()); };
+  sync();
+  return { row: labelled(el('div', { className: 'cs-row' }, el('span', { className: 'cs-label', textContent: label }), select), label), sync };
+}

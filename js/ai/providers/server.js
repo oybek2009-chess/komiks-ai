@@ -1,6 +1,7 @@
 import { DEFAULTS } from '../../core/defaults.js';
 import { imageSizeFor } from '../../core/layout.js';
 import { ProviderError } from '../errors.js';
+import { genMore, MORE_DEFAULTS } from '../../core/moreopts.js';
 
 // Workers AI flux-schnell steps per "Rasm sifati": more steps draw finer detail but use more of the
 // free daily allocation (about 175 / 130 / 105 square images a day).
@@ -16,6 +17,13 @@ const FALLBACK_KINDS = new Set(['quota', 'auth', 'server', 'network', 'timeout',
 
 const proxy = (s) => String(String(s?.proxyUrl ?? '').trim() || DEFAULTS.proxyUrl || '').trim().replace(/\/+$/, '');
 const model = (s, p, kind) => s?.models?.[p]?.[kind] || DEFAULTS.models[p][kind];
+// The chosen Workers AI model goes with the body only when it is not the default (the worker
+// accepts allow-listed ids only).
+function cfModel(body, settings, key) {
+  const m = genMore(settings)[key];
+  if (m !== MORE_DEFAULTS.gen[key]) body.model = m;
+  return body;
+}
 
 async function post(settings, path, body, signal) {
   const res = await request(ID, `${proxy(settings)}${path}`, {
@@ -101,6 +109,7 @@ export default {
         const body = { messages: [{ role: 'user', content: json ? `${prompt}\n\nRespond with valid JSON only.` : prompt }] };
         if (json) body.json = true;
         if (Number.isFinite(temperature)) body.temperature = temperature;
+        cfModel(body, settings, 'cfTextModel');
         let data;
         try { data = await readJson(await post(settings, '/cf/text', body, signal), ID); } catch (err) { throw freeRouteError(err); }
         if (typeof data?.text !== 'string' || !data.text.trim()) throw new ProviderError(`${ID}: no text from /cf/text`, { provider: ID, kind: 'server' });
@@ -126,7 +135,7 @@ export default {
       const { width, height } = imageSizeFor(rect, 'pollinations');
       const body = { prompt, width, height, steps: CF_STEPS[settings?.comic?.gen?.quality] ?? CF_STEPS.balanced };
       if (seed != null) body.seed = seed;
-      return body;
+      return cfModel(body, settings, 'cfImageModel');
     };
     return withFallback(
       async () => parseImage(await gemini(settings, 'image', await buildImageBody(prompt, refs, rect), signal), ID),

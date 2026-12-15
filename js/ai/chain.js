@@ -1,5 +1,7 @@
 import { ProviderError } from './errors.js';
 import { setRequestTimeout, TIMEOUT_MS } from './providers/http.js';
+import { routeOrder, genMore } from '../core/moreopts.js';
+import { recordUsage } from '../store/usage.js';
 
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A provider without generateText is skipped for text; one with neither method (test
@@ -12,14 +14,18 @@ const TAIL = ['puter', 'pollinations'];
 
 // confirmConsent(p): asked once per chain for a provider whose needsConsent(settings) is true
 // (Puter); without it such a provider is skipped. settings.disabledProviders: ids the user
-// switched off (never tried); settings.comic.gen.timeout: request timeout in seconds.
-export function createChain({ providers, order, settings, confirmPaid, confirmConsent = async () => false, onSwitch = () => {}, sleep = realSleep }) {
+// switched off (never tried); settings.comic.gen.timeout: request timeout in seconds;
+// settings.comic.gen.imageRoute / textRoute: the "Rasm yo'li" / "Matn yo'li" mode (moreopts.js routeOrder).
+// onUsage(id, capability): a success, for the daily usage meter.
+export function createChain({ providers, order, settings, confirmPaid, confirmConsent = async () => false, onSwitch = () => {}, sleep = realSleep, onUsage = recordUsage }) {
   const off = new Set(Array.isArray(settings?.disabledProviders) ? settings.disabledProviders : []);
   const byId = new Map(providers.filter((p) => !off.has(p.id)).map((p) => [p.id, p]));
   const secs = settings?.comic?.gen?.timeout;
   setRequestTimeout(Number.isFinite(secs) ? secs * 1000 : TIMEOUT_MS);
   const ids = order.filter((id) => !TAIL.includes(id) && byId.has(id));
   for (const id of TAIL) if (byId.has(id)) ids.push(id);
+  const gen = genMore(settings);
+  const idsFor = (capability) => routeOrder(ids, capability, gen, byId);
   const exhausted = new Set();
   const failKind = new Map(); // id -> kind of its latest failure
   const confirmed = new Map();
@@ -48,7 +54,8 @@ export function createChain({ providers, order, settings, confirmPaid, confirmCo
   // Every configured free provider ahead of id (that can do this capability) last failed with
   // quota; paid ones don't count.
   function freeRoutesSpent(id, capability) {
-    return ids.slice(0, ids.indexOf(id)).every((x) => {
+    const list = idsFor(capability);
+    return list.slice(0, list.indexOf(id)).every((x) => {
       const q = byId.get(x);
       return q.paid || !can(q, capability) || !q.isConfigured(settings) || failKind.get(x) === 'quota';
     });
@@ -57,7 +64,7 @@ export function createChain({ providers, order, settings, confirmPaid, confirmCo
   async function run(capability, fn) {
     let last = null;
     let prev = null;
-    for (const id of ids) {
+    for (const id of idsFor(capability)) {
       const p = byId.get(id);
       if (!can(p, capability) || !(await usable(p, capability))) continue;
       if (prev && last) onSwitch(prev, id, last);
@@ -65,7 +72,9 @@ export function createChain({ providers, order, settings, confirmPaid, confirmCo
       let attempt = 0;
       for (;;) {
         try {
-          return { value: await fn(p), provider: id };
+          const value = await fn(p);
+          try { onUsage(id, capability); } catch { /* the meter never breaks a run */ }
+          return { value, provider: id };
         } catch (e) {
           if (!(e instanceof ProviderError)) throw e;
           last = e;
@@ -86,7 +95,12 @@ export function createChain({ providers, order, settings, confirmPaid, confirmCo
     }
     const src = last ?? lastError;
     // every free route out of quota: say so plainly
-    const out = new ProviderError(src?.kind === 'quota' ? 'Bepul limit tugadi' : 'Hech bir xizmat ishlamadi', { provider: src?.provider ?? '', kind: src?.kind ?? 'server', retryAfter: src?.retryAfter ?? null });
+    // "Faqat sifatli": the watermarked / low-resolution routes were left out on purpose
+    const qualityOnly = capability === 'image' && gen.imageRoute === 'quality';
+    const msg = qualityOnly
+      ? "Sifatli rasm yo'llari hozir ishlamayapti (limit tugagan bo'lishi mumkin). Sozlamalar → Yaratish → Rasm yo'li: Avtomatik qilsangiz, bepul belgili yo'llar ham ishlatiladi."
+      : src?.kind === 'quota' ? 'Bepul limit tugadi' : 'Hech bir xizmat ishlamadi';
+    const out = new ProviderError(msg, { provider: src?.provider ?? '', kind: src?.kind ?? 'server', retryAfter: src?.retryAfter ?? null });
     if (src) out.cause = src;
     throw out;
   }

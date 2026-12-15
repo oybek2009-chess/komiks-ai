@@ -3,7 +3,10 @@
 import { PAGE_PRESETS, LIMITS } from '../core/comicsettings.js';
 import { EXTRA_LIMITS as X } from '../core/comicextra.js';
 import { el } from './common.js';
-import { seg, slider, colour, toggle, textField, hint } from './csControls.js';
+import { seg, slider, colour, toggle, textField, hint, choice } from './csControls.js';
+import { CF_IMAGE_MODELS, CF_TEXT_MODELS, HORDE_MODEL_CHOICES, BLEED_MM } from '../core/moreopts.js';
+import { usageMeter } from './usageMeter.js';
+import { readerRows } from './csReader.js';
 import { TONE_LABELS, AUDIENCE_LABELS } from '../core/templates.js';
 
 const SML = [['S', 'S'], ['M', 'M'], ['L', 'L']];
@@ -11,8 +14,9 @@ const FONTS = [['comic', 'Komiks'], ['sans', 'Sans'], ['serif', 'Serif'], ['hand
 const range = (lo, hi, step = 1) => Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => Math.round((lo + i * step) * 10) / 10);
 
 // -> [{ id, title, groups: [...], rows: [...] }]
-export function comicSections({ at, bind, caps, setCaps }) {
+export function comicSections({ at, bind, caps, setCaps, gen }) {
   const b = (control, help) => bind(help ? hint(control, help) : control);
+  const models = (list) => Object.entries(list).map(([id, m]) => [id, m.label]);
   return [
     { id: 'sahifa', title: 'SAHIFA', groups: ['page'], rows: [
       b(seg("O'lcham", Object.entries(PAGE_PRESETS).map(([k, p]) => [k, p.label]), ...at('page', 'preset'))),
@@ -81,6 +85,8 @@ export function comicSections({ at, bind, caps, setCaps }) {
       b(seg('PNG/JPEG masshtabi', [[1, '1×'], [2, '2×'], [3, '3×']], ...at('export', 'pngScale'))),
       b(slider('PDF chekkasi', X.pdfMargin, 'mm', ...at('export', 'pdfMargin')), "0 = sahifa PDF varag'ini to'liq egallaydi"),
       b(toggle('PDF muqova sahifasi', ...at('export', 'cover')), 'Birinchi PDF sahifasi: loyiha nomi va birinchi kadr rasmi'),
+      b(seg('PDF bosma chekkasi (bleed)', BLEED_MM.map((n) => [n, `${n} mm`]), ...at('export', 'bleed')), "Bosmaxona uchun: PDF varag'i har tomondan shuncha kattalashadi va sahifa foni chetgacha cho'ziladi"),
+      b(toggle('PDF: ikki sahifali yoyma', ...at('export', 'spread')), "Har PDF varag'ida ikki sahifa yonma-yon (kitob kabi: muqovadan keyin 2-3, 4-5 ...)"),
       (() => {
         const [get, set] = at('export', 'filename');
         const f = textField('Fayl nomi: {nom} {sana} {sahifa}', get, set, { max: 80 });
@@ -89,6 +95,12 @@ export function comicSections({ at, bind, caps, setCaps }) {
       })(),
     ] },
     { id: 'yaratish', title: 'YARATISH', groups: ['gen'], rows: [
+      b(seg("Rasm yo'li", [['auto', 'Avtomatik'], ['quality', 'Faqat sifatli'], ['fast', 'Tezkor'], ['nopaid', 'Hech qachon pullik emas']], ...at('gen', 'imageRoute')), "Avtomatik: odatiy tartib. Faqat sifatli: belgili/past o'lchamli bepul yo'llar (Pollinations bepul, AI Horde) ishlatilmaydi — sifatli yo'llar tugasa to'xtaydi. Tezkor: avval Pollinations (bepul). Hech qachon pullik emas: Puter va pullik xizmatlar taklif qilinmaydi"),
+      b(seg("Matn yo'li", [['auto', 'Avtomatik'], ['fast', 'Tezkor'], ['quality', 'Faqat sifatli']], ...at('gen', 'textRoute')), "Tezkor: avval Pollinations (bepul). Faqat sifatli: AI Horde matni (sekin, kichik model) ishlatilmaydi"),
+      b(choice('Cloudflare rasm modeli', models(CF_IMAGE_MODELS), ...at('gen', 'cfImageModel')), "Komiks serveridagi bepul Workers AI modeli. FLUX.2 klein yangiroq, lekin har rasm ko'proq limit sarflaydi (kuniga ~95 ta)"),
+      b(choice('Cloudflare matn modeli', models(CF_TEXT_MODELS), ...at('gen', 'cfTextModel')), "Gemini ishlamaganda ssenariy va kadrlarni yozadigan bepul Workers AI modeli"),
+      b(choice('AI Horde rasm modeli', HORDE_MODEL_CHOICES.map((m) => [m, m]), ...at('gen', 'hordeModel')), "AI Horde'ga yuboriladigan SDXL modellar ro'yxatida birinchi turadigan model"),
+      bind(usageMeter(gen)),
       b(seg('Rasm sifati', [['fast', 'Tez'], ['balanced', 'Muvozanat'], ['best', 'Sifatli']], ...at('gen', 'quality')), "Sifatli: kattaroq rasm va ko'proq qadam, lekin sekinroq"),
       b(seg('Ijodkorlik', [['auto', 'Standart'], ...range(0.2, 1.2, 0.2).map((t) => [t, t.toFixed(1)])], ...at('gen', 'temperature')), "Matn harorati (g'oya va ssenariy): past = aniq, yuqori = kutilmagan. Standart = xizmat o'zi tanlaydi"),
       b(seg('Bir vaqtda chiziladigan rasmlar', [[1, '1'], [2, '2'], [3, '3']], ...at('gen', 'concurrency')), "Bir nechta kadr parallel chiziladi: tezroq, lekin bepul limit tezroq tugashi mumkin"),
@@ -109,5 +121,6 @@ export function comicSections({ at, bind, caps, setCaps }) {
       b(slider("Pufakda ko'pi bilan", X.maxWords, "so'z", ...at('story', 'maxWords')), "Yoqilgan bo'lsa, AI har bir gapni shu so'zdan oshirmaydi"),
       b(toggle('Boblar', ...at('story', 'chapters')), "AI ssenariyni \"## 1-bob: Nomi\" qatorlari bilan boblarga bo'ladi; bob boshlangan sahifa tepasida bob nomi chizig'i chiziladi (eksportda ham)"),
     ] },
+    { id: 'oqish', title: "O'QISH", groups: ['reader'], rows: readerRows(b, at) },
   ];
 }

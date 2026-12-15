@@ -4,6 +4,7 @@
 import { INK, CAPTION_FILL, BUBBLE_FONTS, FONT_SCALES, SFX_PALETTES, DEFAULT_BUBBLE_STYLE } from './comicmath.js';
 import { obj, color, oneOf, int } from './norm.js';
 import { EXTRA_DEFAULTS, normalizeExtra, lookExtra } from './comicextra.js';
+import { MORE_DEFAULTS, normalizeMore } from './moreopts.js';
 
 export const PAGE_PRESETS = {
   a4p: { label: 'A4 tik', width: 1600, height: 2263, pdf: { format: 'a4', orientation: 'portrait' } },
@@ -23,6 +24,7 @@ export const LIMITS = {
 };
 
 const X = EXTRA_DEFAULTS;
+const M = MORE_DEFAULTS;
 export const COMIC_DEFAULTS = Object.freeze({
   page: Object.freeze({ preset: 'a4p', margin: 48, gutter: 24, bg: 'white', bgCustom: '#ffffff', ...X.page }),
   panel: Object.freeze({ border: 6, borderColor: INK, angle: 'mid', template: 'dyn', perPage: 4, radius: 0, ...X.panel }),
@@ -31,15 +33,17 @@ export const COMIC_DEFAULTS = Object.freeze({
   caption: Object.freeze({ fill: CAPTION_FILL, ink: INK, position: 'top' }),
   captionStyle: X.captionStyle, // caption font, size, box / strip / none, italic, border
   sfx: Object.freeze({ enabled: true, size: 'M', rotate: true, palette: 'classic', ...X.sfx }),
-  export: Object.freeze({ pngScale: 1, filename: '{nom}', ...X.export }),
-  gen: Object.freeze({ quality: 'balanced', review: false, retries: 0, ...X.gen }),
+  export: Object.freeze({ pngScale: 1, filename: '{nom}', ...X.export, ...M.export }),
+  gen: Object.freeze({ quality: 'balanced', review: false, retries: 0, ...X.gen, ...M.gen }),
   story: X.story, // "Ssenariy va g'oya": options of the idea, script and split prompts
+  reader: M.reader, // "O'qish": page transition, background, auto-play, page numbers
 });
 
 export function normalizeComicSettings(raw) {
   const r = obj(raw);
   const D = COMIC_DEFAULTS;
   const x = normalizeExtra(r);
+  const m = normalizeMore(r);
   const p = obj(r.page), k = obj(r.panel), s = obj(r.sfx), e = obj(r.export), g = obj(r.gen), b = obj(r.bubble), c = obj(r.caption);
   const tpl = TEMPLATE_CHOICES.includes(k.template) ? k.template : D.panel.template;
   const name = typeof e.filename === 'string' && e.filename.trim() ? e.filename.trim().slice(0, 80) : D.export.filename;
@@ -86,14 +90,17 @@ export function normalizeComicSettings(raw) {
       pngScale: int(e.pngScale, [1, 3], D.export.pngScale),
       filename: name,
       ...x.export,
+      ...m.export,
     },
     gen: {
       quality: oneOf(g.quality, Object.keys(QUALITY_LONG), D.gen.quality),
       review: typeof g.review === 'boolean' ? g.review : D.gen.review,
       retries: int(g.retries, LIMITS.retries, D.gen.retries),
       ...x.gen,
+      ...m.gen,
     },
     story: x.story,
+    reader: m.reader,
   };
 }
 

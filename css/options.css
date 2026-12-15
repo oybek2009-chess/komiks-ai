@@ -1,0 +1,6 @@
+/* Task 22 options: select rows, the daily usage meter, "changed" dots and filter, reader extras,
+   per-project settings and character voice rows. */
+.cs-select { max-width: 100%; min-height: 34px; font-family: var(--mono); }
+.usage-box { display: grid; gap: 6px; }
+.usage-line { font: 600 .8rem/1.4 var(--mono); font-variant-numeric: tabular-nums; }
+.usage-bar { width: 100%; height: 8px; accent-color: var(--accent); }

@@ -17,7 +17,7 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 // Section ids and titles (the settings index links to them).
 export const COMIC_SECTION_INDEX = [
   ['sahifa', 'Sahifa'], ['kadr', 'Kadr'], ['pufak', 'Pufak'], ['izoh', 'Izoh'], ['sfx', 'SFX'],
-  ['eksport', 'Eksport'], ['yaratish', 'Yaratish'], ['ssenariy', "Ssenariy va g'oya"],
+  ['eksport', 'Eksport'], ['yaratish', 'Yaratish'], ['ssenariy', "Ssenariy va g'oya"], ['oqish', "O'qish"],
 ].map(([id, label]) => ({ id, label }));
 
 // mountComicSettings() -> <section> (autosaves on every change).
@@ -66,7 +66,7 @@ export function mountComicSettings() {
   const bind = (control) => { syncers.push(control.sync); return control.row; };
   const at = (group, key) => [() => comic[group][key], (v) => { comic[group][key] = v; changed(); }];
 
-  const sections = comicSections({ at, bind, caps: () => caps, setCaps: (v) => { caps = v; changed(); } }).map((s, i) => {
+  const sections = comicSections({ at, bind, gen: () => comic.gen, caps: () => caps, setCaps: (v) => { caps = v; changed(); } }).map((s, i) => {
     const reset = el('button', { type: 'button', className: 'cs-reset', textContent: '↺ Standart' });
     reset.setAttribute('aria-label', `${s.title}: standart qiymatlar`);
     reset.onclick = () => {

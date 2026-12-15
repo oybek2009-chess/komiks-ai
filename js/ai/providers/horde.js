@@ -4,6 +4,7 @@
 import { ProviderError } from '../errors.js';
 import { request, readJson, readImage, b64ToBlob, blocked } from './http.js';
 import { abortableSleep } from './spacing.js';
+import { genMore, hordeModels, HORDE_MODEL_CHOICES } from '../../core/moreopts.js';
 
 const ID = 'horde';
 const BASE = 'https://aihorde.net/api/v2';
@@ -13,7 +14,7 @@ export const HORDE_HEADERS = {
   'Content-Type': 'application/json',
 };
 // General-purpose SDXL models with the most workers (aihorde.net/api/v2/status/models, 2026-12)
-export const HORDE_MODELS = ['AlbedoBase XL (SDXL)', 'SDXL 1.0', 'Juggernaut XL', 'DreamShaper XL'];
+export const HORDE_MODELS = HORDE_MODEL_CHOICES;
 // Long side per try. Under heavy load the anonymous budget shrinks (KudosUpfront), so the size
 // steps down; the last step lets any model (SD 1.5 class) take the job at 512.
 export const HORDE_TIERS = [
@@ -75,12 +76,13 @@ export function createHorde({ now = () => Date.now(), sleep = abortableSleep, to
   const call = (path, init, signal) => request(ID, `${BASE}${path}`, { headers: HORDE_HEADERS, ...init }, { signal });
   const cancel = (id) => fetch(`${BASE}/generate/status/${id}`, { method: 'DELETE', headers: HORDE_HEADERS, signal: AbortSignal.timeout(10000) }).catch(() => {});
 
-  async function submit(prompt, rect, seed, signal) {
+  async function submit(prompt, rect, seed, signal, settings) {
+    const preferred = hordeModels(genMore(settings).hordeModel); // the user's model first
     for (let t = tier; t < HORDE_TIERS.length; t++) {
       const { long, models } = HORDE_TIERS[t];
       const params = { ...sizeFor(rect, long), steps: STEPS, n: 1, sampler_name: 'k_euler_a', cfg_scale: 6 };
       if (seed != null) params.seed = String(seed);
-      const body = { prompt: String(prompt), params, nsfw: false, censor_nsfw: true, ...(models ? { models } : {}) };
+      const body = { prompt: String(prompt), params, nsfw: false, censor_nsfw: true, ...(models ? { models: preferred } : {}) };
       try {
         const data = await readJson(await call('/generate/async', { method: 'POST', body: JSON.stringify(body) }, signal), ID);
         if (typeof data?.id !== 'string' || !data.id) throw fail('no job id');
@@ -150,8 +152,8 @@ export function createHorde({ now = () => Date.now(), sleep = abortableSleep, to
     }
   }
 
-  async function job(prompt, { rect, seed, signal, onStatus } = {}) {
-    const id = await submit(prompt, rect, seed, signal);
+  async function job(prompt, { rect, seed, signal, onStatus, settings } = {}) {
+    const id = await submit(prompt, rect, seed, signal, settings);
     let finished = false;
     try {
       await wait(id, signal, onStatus);
