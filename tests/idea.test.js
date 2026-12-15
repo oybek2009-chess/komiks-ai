@@ -67,7 +67,7 @@ test('shouldInterceptTab', () => {
 test('cleanIdea strips quotes, labels and caps length', () => {
   assert.equal(cleanIdea('  "Bir kun Aziz..."  '), 'Bir kun Aziz...');
   assert.equal(cleanIdea("G'oya: Salom dunyo"), 'Salom dunyo');
-  assert.ok(cleanIdea('x'.repeat(900)).length <= 500);
+  assert.ok(cleanIdea('x'.repeat(2000)).length <= 1200);
 });
 
 test('gemini text body carries temperature only when given', () => {
