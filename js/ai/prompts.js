@@ -1,11 +1,32 @@
 import { uid } from '../core/project.js';
+import { placeSfx } from '../core/comicmath.js';
 
 const PARSE_ERROR = "AI javobini tushunib bo'lmadi";
 // FLUX has no negative prompt and tends to draw whatever words a prompt names, so image prompts
 // describe a wordless picture up front and keep only a short no-writing clause at the end.
 const WORDLESS = 'Wordless illustration, pure visual storytelling.';
 const NO_WRITING = 'Pure artwork, no lettering, no signature, no watermark.';
-const KINDS = new Set(['speech', 'thought', 'shout', 'narration']);
+const KINDS = new Set(['speech', 'thought', 'shout', 'narration', 'caption']);
+export const SHOTS = ['extreme-close-up', 'close-up', 'medium', 'wide', 'establishing', 'over-the-shoulder', 'low-angle', 'high-angle', 'dutch-angle'];
+const EMPHASIS = new Set(['low', 'normal', 'high']);
+const SIDES = new Set(['left', 'right', 'center']);
+const CAPTION_MAX = 200;
+const SHOT_TEXT = {
+  'extreme-close-up': 'Extreme close-up shot: the face fills the frame, eyes and expression in sharp detail.',
+  'close-up': 'Close-up shot of the head and shoulders, strong facial expression.',
+  medium: 'Medium shot from the waist up, clear body language.',
+  wide: 'Wide shot showing full bodies in their surroundings.',
+  establishing: 'Establishing shot: very wide view of the whole location, people small in the scene.',
+  'over-the-shoulder': 'Over-the-shoulder shot from behind one person toward the other.',
+  'low-angle': 'Low-angle shot looking up at the subject, imposing and heroic.',
+  'high-angle': 'High-angle shot looking down on the subject, making them look small.',
+  'dutch-angle': 'Dutch angle shot: tilted camera, tense and off-balance.',
+};
+const DYNAMIC = 'Dynamic composition, expressive acting, strong silhouette.';
+
+export function shotPrompt(shot) {
+  return SHOT_TEXT[shot] ?? '';
+}
 const LANG_NAMES = { uz: 'Uzbek (Latin script)', en: 'English', ru: 'Russian' };
 
 const langName = (code) => LANG_NAMES[code] ?? code;
@@ -43,8 +64,15 @@ export function buildSplitPrompt(project) {
       : '{"characters":[{"name":"<name>","look":"<English visual description: age, gender, hair, clothing, distinguishing marks>"}],')
     + '"panels":[{"description":"<short summary in ' + lang + '>",'
     + '"scene":"<English visual description of what is visible>","characters":["<name>"],"location":"<name>|null",'
+    + '"shot":"' + SHOTS.join('|') + '","emphasis":"low|normal|high","sfx":"<sound effect, max 10 letters>|null",'
+    + '"caption":"<narration or inner monologue in ' + lang + '>|null","speakerSide":"left|right|center",'
     + '"dialogue":[{"character":"<name>|null","text":"<in ' + lang + '>","kind":"speech|thought|shout|narration"}]}]}\n'
     + `Produce exactly ${project.panelCountTarget} panels.\n`
+    + 'Direct the page like a professional comic artist: open with an establishing shot; use an extreme close-up on emotional beats; '
+    + 'never give two consecutive panels the same shot; mark exactly one panel per page (about every 4 panels) with "emphasis":"high" for the key moment, others normal or low. '
+    + '"sfx" only for real sounds or strong motion (BAM, VUSH, TAQ), at most 1-2 per page, otherwise null. '
+    + '"caption" is a short narration box (time, place, inner monologue), otherwise null; a character\'s thoughts stay dialogue lines with kind "thought". '
+    + '"speakerSide" is where the first speaker stands in the frame.\n'
     + 'Rules for "scene": plain English for an image generator. Describe every visible person by age, look and clothing '
     + '(not by name), plus the setting, the action and the camera framing. No dialogue, no quoted text, no written words or signs.\n'
     + (hasChars
@@ -73,21 +101,67 @@ function extractJson(text) {
   return null;
 }
 
-function placeBubbles(dialogue) {
+const OPPOSITE = { left: 'right', right: 'left', center: 'right' };
+const SIDE_X = { left: 0.02, right: 0.56, center: 0.29 };
+
+// Tails toward the speaker (panel speakerSide for the first speaker, the opposite side for the
+// next one) and linked bubbles for consecutive lines of one speaker. Without a speakerSide and
+// without links the placement is the original alternating one.
+function directBubbles(dialogue, speakerSide) {
+  const sides = new Map();
+  let next = speakerSide;
+  dialogue.forEach((d, i) => {
+    if (d.kind === 'narration' || d.kind === 'caption') return;
+    const prev = dialogue[i - 1];
+    if (prev && d.kind === 'speech' && prev.kind === 'speech' && d.characterId != null && d.characterId === prev.characterId) {
+      d.link = true;
+      prev.tail = 'none';
+    }
+    if (!speakerSide) return;
+    const key = d.characterId ?? '(narrator)';
+    if (!sides.has(key)) { sides.set(key, next); next = OPPOSITE[next] ?? 'left'; }
+    if (d.kind === 'speech' && d.tail !== 'none') d.tail = sides.get(key);
+    d.side = sides.get(key);
+  });
+}
+
+function placeBubbles(dialogue, speakerSide = null) {
+  directBubbles(dialogue, speakerSide);
   const h = 0.2, w = 0.42;
   let y = 0.02, side = 0;
+  let prevBox = null;
   for (const d of dialogue) {
+    if (d.kind === 'caption') {
+      Object.assign(d, { x: 0, y: 0, w: 0.55, h: 0.13 });
+      y = Math.max(y, 0.16);
+      continue;
+    }
     if (d.kind === 'narration') {
       Object.assign(d, { x: 0.02, y: 0.02, w: 0.96, h: 0.12 });
       y = Math.max(y, 0.16);
       continue;
     }
-    // Clamp so stacked bubbles never leave the panel.
-    const top = Math.min(y, 1 - h);
-    Object.assign(d, { x: side ? 0.56 : 0.02, y: top, w, h });
+    let top, x;
+    if (d.link && prevBox) {
+      top = Math.min(prevBox.y + 0.17, 1 - h);
+      x = Math.min(1 - w, prevBox.x + 0.06);
+    } else {
+      // Clamp so stacked bubbles never leave the panel.
+      top = Math.min(y, 1 - h);
+      x = d.side ? SIDE_X[d.side] : side ? 0.56 : 0.02;
+    }
+    Object.assign(d, { x, y: top, w, h });
+    delete d.side;
+    prevBox = d;
     side ^= 1;
     y = Math.min(top + 0.16, 1 - h);
   }
+}
+
+function seedOf(str) {
+  let h = 0;
+  for (const ch of String(str)) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
+  return h;
 }
 
 const byName = (list, name) => {
@@ -118,10 +192,19 @@ export function parsePanels(text, project) {
         x: 0, y: 0, w: 0, h: 0,
       });
     }
-    placeBubbles(dialogue);
+    const caption = typeof p.caption === 'string' ? p.caption.trim().slice(0, CAPTION_MAX) : '';
+    if (caption) dialogue.unshift({ characterId: null, text: caption, kind: 'caption', x: 0, y: 0, w: 0, h: 0 });
+    const speakerSide = SIDES.has(p.speakerSide) ? p.speakerSide : null;
+    placeBubbles(dialogue, speakerSide);
+    const sfxText = typeof p.sfx === 'string' ? p.sfx.trim() : '';
+    const sfx = sfxText ? [placeSfx(dialogue, sfxText, seedOf(p.description + panels.length))].filter(Boolean) : [];
     panels.push({
       id: uid(),
       description: p.description.trim(),
+      shot: SHOTS.includes(p.shot) ? p.shot : 'medium',
+      emphasis: EMPHASIS.has(p.emphasis) ? p.emphasis : 'normal',
+      speakerSide,
+      sfx,
       scene: typeof p.scene === 'string' && sanitizeScene(p.scene) ? sanitizeScene(p.scene) : null,
       characterIds,
       locationId: byName(project.locations, p.location)?.id ?? null,
@@ -180,6 +263,8 @@ export function buildImagePrompt(panel, project) {
   if (scene) parts.push(`Scene: ${scene}.`);
   const loc = (project.locations ?? []).find((l) => l.id === panel.locationId);
   if (loc) parts.push(`Location: ${sanitizeScene(`${loc.name}${loc.description ? ' - ' + loc.description : ''}`)}.`);
+  // Camera direction from the split step (legacy panels without a shot are unchanged).
+  if (shotPrompt(panel.shot)) parts.push(shotPrompt(panel.shot), DYNAMIC);
   parts.push('Leave clear empty space in the upper part of the frame.');
   if (chars.length) parts.push('Keep characters visually consistent.');
   parts.push(NO_WRITING);
