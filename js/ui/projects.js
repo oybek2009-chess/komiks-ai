@@ -3,7 +3,8 @@ import { createProject, parseProjectFile, uid, BAD_FILE_MESSAGE } from '../core/
 import { coverImageId, projectInitial } from '../core/uihelpers.js';
 import { downloadProjectJSON, withBusy } from '../export/export.js';
 import { confirmDialog, toast } from './dialogs.js';
-import { el, screenTitle } from './common.js';
+import { el, screenTitle, subline } from './common.js';
+import { statusCard } from './statusCard.js';
 import { iconButton, busyTarget } from './icons.js';
 
 function dataUrlToBlob(url) {
@@ -47,9 +48,12 @@ async function loadCover(p, media) {
 
 export async function render(container, ctx) {
   const root = el('section', { className: 'screen screen-projects' });
+  root.dataset.scn = '01';
+  const status = statusCard();
+  const sub = subline();
   container.replaceChildren(root);
 
-  function card(p) {
+  function card(p, i) {
     const open = () => ctx.navigate('script', p.id);
     const exp = iconButton('download', 'Eksport .json', { className: 'light' });
     exp.onclick = () => withBusy(busyTarget(exp), toast, async () => {
@@ -69,14 +73,17 @@ export async function render(container, ctx) {
     loadCover(p, media).catch(() => {});
     return el('article', { className: 'pin' }, media, actions,
       el('div', { className: 'pin-body' },
+        el('span', { className: 'pin-index', textContent: `/${String(i + 1).padStart(2, '0')}`, ariaHidden: 'true' }),
         el('h3', { textContent: p.name }),
         el('p', { className: 'muted', textContent: `${p.pageCount} sahifa / ${p.panelCount} panel / ${new Date(p.updatedAt).toLocaleString('uz')}` })));
   }
 
   async function refresh() {
     const list = await listProjects();
+    status.setCount(list.length);
+    sub.textContent = `> ${list.length} loyiha // mahalliy xotira`;
     const box = list.length
-      ? el('div', { className: 'masonry' }, ...list.map(card))
+      ? el('div', { className: 'masonry' }, ...list.map((p, i) => card(p, i)))
       : el('div', { className: 'empty-state' },
         el('h2', { textContent: 'Birinchi komiksingizni yarating' }),
         el('p', { textContent: "Hali loyiha yo'q. Yangisini yarating yoki import qiling." }),
@@ -133,12 +140,15 @@ export async function render(container, ctx) {
 
   root.append(
     el('div', { className: 'hero' },
-      screenTitle('Loyihalar'),
-      el('div', { className: 'hero-form' },
-        nameInput,
-        el('button', { className: 'primary', textContent: 'Yaratish', onclick: create }),
-        el('button', { textContent: 'Import .json', onclick: () => fileInput.click() }),
-        fileInput)),
+      el('div', { className: 'hero-main' },
+        screenTitle('Loyihalar'),
+        sub,
+        el('div', { className: 'hero-form' },
+          nameInput,
+          el('button', { className: 'primary', textContent: 'Yaratish', onclick: create }),
+          el('button', { textContent: 'Import .json', onclick: () => fileInput.click() }),
+          fileInput)),
+      status.el),
     el('div', { className: 'list' }));
   await refresh();
 }

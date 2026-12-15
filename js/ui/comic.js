@@ -8,7 +8,7 @@ import { confirmPaidFor } from './aiRun.js';
 import { confirmDialog, toast } from './dialogs.js';
 import { downloadPagePNG, downloadPDF, withBusy } from '../export/export.js';
 import { mountBubble, openPanelEditor } from './bubbleEditor.js';
-import { el, chipGroup, projectScreen, takeAutoStart, projectChanged } from './common.js';
+import { el, chipGroup, projectScreen, takeAutoStart, projectChanged, subline } from './common.js';
 import { reviewState } from '../core/uihelpers.js';
 import { icon, iconButton, busyTarget } from './icons.js';
 
@@ -46,8 +46,12 @@ export async function render(container, ctx) {
     const bar = el('progress', { max: 1, value: 0 });
     bar.setAttribute('aria-label', 'Jarayon');
     const stage = el('span', { className: 'stage' });
+    const rendering = el('span', { className: 'rendering', textContent: '>RENDERING… 0%' });
+    rendering.setAttribute('aria-hidden', 'true');
+    const sub = subline();
+    root.querySelector('h1').after(sub);
     const stop = el('button', { textContent: 'Bekor qilish', onclick: () => abort?.abort() });
-    const progress = el('div', { className: 'progress', hidden: true }, el('div', { className: 'progress-info' }, stage, bar), stop);
+    const progress = el('div', { className: 'progress', hidden: true }, el('div', { className: 'progress-info' }, rendering, stage, bar), stop);
     const big = el('button', { className: 'primary big', textContent: 'Generatsiya', onclick: () => run('all') });
     const pdf = el('button', { type: 'button', textContent: 'PDF yuklab olish' });
     pdf.onclick = () => runExport(pdf, () => downloadPDF(project));
@@ -144,6 +148,7 @@ export async function render(container, ctx) {
     function draw() {
       const pages = project.pages.filter((pg) => pg.panels.length);
       reviewing = reviewState(project) === 'review';
+      sub.textContent = `> ${pages.length} sahifa // ${pages.reduce((k, pg) => k + pg.panels.length, 0)} kadr`;
       banner.hidden = !reviewing;
       const n = pages.reduce((k, pg) => k + pg.panels.length, 0);
       bannerText.textContent = `/ Ko'rib chiqish — ${n} ta kadr tayyor. Matn va tavsiflarni tekshiring, kerak bo'lsa tahrirlang, so'ng rasmlarni chizing.`;
@@ -162,6 +167,7 @@ export async function render(container, ctx) {
       if (disposed) return;
       bar.max = Math.max(1, p.total);
       bar.value = p.done;
+      rendering.textContent = `>RENDERING… ${Math.round((p.done / Math.max(1, p.total)) * 100)}%`;
       stage.textContent = `${STAGES[p.stage] ?? p.stage}${p.total > 1 ? ` ${p.done}/${p.total}` : ''}${p.provider ? ` (${p.provider})` : ''}`;
       status.textContent = p.message ?? '';
       draw();
@@ -184,6 +190,7 @@ export async function render(container, ctx) {
       status.textContent = '';
       stage.textContent = '';
       bar.value = 0;
+      rendering.textContent = '>RENDERING… 0%';
       draw();
       try {
         const { failed } = await generateComic(project, {

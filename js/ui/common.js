@@ -46,6 +46,7 @@ export async function projectScreen(container, ctx, title, build, variant = '') 
   // Edits made before startedAt (performance.now()) are on disk once fn runs.
   save.onPersisted = (fn) => { persisted.add(fn); return () => persisted.delete(fn); };
   const root = el('section', { className: `screen${variant ? ` screen-${variant}` : ''}` }, screenTitle(title));
+  if (SECTION_NUMS[title]) root.dataset.scn = SECTION_NUMS[title];
   container.replaceChildren(root);
   await build(root, project, save);
   return () => { save.flush(); lastWrite = chain; disposed = true; };
@@ -90,4 +91,11 @@ export function takeAutoStart(projectId) {
 // Tells the shell (nav hints) that a project's script/images changed.
 export function projectChanged(project) {
   window.dispatchEvent(new CustomEvent('komiks:project-changed', { detail: { project } }));
+}
+
+// Decorative mono subline under a screen title ("> 3 LOYIHA // MAHALLIY XOTIRA").
+export function subline(text = '') {
+  const p = el('p', { className: 'subline', textContent: text });
+  p.setAttribute('aria-hidden', 'true');
+  return p;
 }

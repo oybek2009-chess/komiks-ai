@@ -95,3 +95,27 @@ export function reviewState(project) {
   if (drawn === panels.length) return 'done';
   return !drawn && project.reviewBeforeImages ? 'review' : 'drawing';
 }
+
+// Header clock: local HH:MM:SS and the UTC offset ("UTC+5", "UTC+5:30", "UTC-4").
+export function formatClock(d) {
+  const p = (n) => String(n).padStart(2, '0');
+  const off = -d.getTimezoneOffset();
+  const h = Math.floor(Math.abs(off) / 60);
+  const m = Math.abs(off) % 60;
+  return { time: `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`, tz: `UTC${off < 0 ? '-' : '+'}${h}${m ? `:${p(m)}` : ''}` };
+}
+
+export function formatBytes(n) {
+  if (!Number.isFinite(n)) return '—';
+  if (n < 1024) return `${Math.round(n)} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = n / 1024; let i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return `${v.toFixed(1)} ${units[i]}`;
+}
+
+// Segmented storage bar: how many of n segments to fill.
+export function storageSegments(used, quota, n) {
+  if (!(quota > 0) || !(used > 0)) return 0;
+  return Math.min(n, Math.max(1, Math.round((used / quota) * n)));
+}

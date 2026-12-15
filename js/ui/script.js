@@ -4,7 +4,7 @@ import { updateProject } from '../store/db.js';
 import { clampPanelCount, setScript } from '../core/uihelpers.js';
 import { runAi } from './aiRun.js';
 import { toast } from './dialogs.js';
-import { el, field, chipGroup, projectScreen, requestAutoStart, projectChanged } from './common.js';
+import { el, field, chipGroup, projectScreen, requestAutoStart, projectChanged, subline } from './common.js';
 
 export function render(container, ctx) {
   return projectScreen(container, ctx, 'Ssenariy', (root, project, save) => {
@@ -13,16 +13,20 @@ export function render(container, ctx) {
     const count = el('input', { type: 'number', min: 1, max: 24, value: project.panelCountTarget ?? 8 });
     count.setAttribute('aria-label', 'Kadrlar soni (1-24)');
     const template = chipGroup('Sahifa shabloni', DEFAULTS.templates.map((n) => [n, String(n)]), project.defaultTemplate,
-      (n) => { project.defaultTemplate = n; save(); });
+      (n) => { project.defaultTemplate = n; save(); updateSub(); });
     const review = el('input', { type: 'checkbox', checked: !!project.reviewBeforeImages });
     const lang = el('select');
     lang.setAttribute('aria-label', 'Til');
     for (const [v, t] of [['uz', "O'zbekcha"], ['en', 'English'], ['ru', 'Русский']]) lang.append(el('option', { value: v, textContent: t, selected: v === project.language }));
     const ai = el('button', { className: 'primary', textContent: 'AI bilan yozish' });
+    const sub = subline();
+    const updateSub = () => { sub.textContent = `> ${project.panelCountTarget ?? 8} kadr // ${project.defaultTemplate ?? '-'} shablon`; };
+    updateSub();
+    root.querySelector('h1').after(sub);
 
     idea.oninput = () => { project.idea = idea.value; save(); };
     script.oninput = () => { project.script = script.value; save(); updateNext(); };
-    count.oninput = () => { if (count.value !== '') { project.panelCountTarget = clampPanelCount(count.value); save(); } };
+    count.oninput = () => { if (count.value !== '') { project.panelCountTarget = clampPanelCount(count.value); save(); updateSub(); } };
     count.onchange = () => { project.panelCountTarget = clampPanelCount(count.value); count.value = project.panelCountTarget; save(); };
     review.onchange = () => { project.reviewBeforeImages = review.checked; save(); updateNext(); };
     lang.onchange = () => { project.language = lang.value; save(); };

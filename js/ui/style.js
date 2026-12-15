@@ -1,15 +1,18 @@
 import { DEFAULTS } from '../core/defaults.js';
 import { uid } from '../core/project.js';
 import { normalizeStyle } from '../core/uihelpers.js';
-import { el, field, projectScreen } from './common.js';
+import { el, field, projectScreen, subline } from './common.js';
 import { icon, iconButton } from './icons.js';
 
 export function render(container, ctx) {
   return projectScreen(container, ctx, 'Uslub', (root, project, save) => {
+    const sub = subline();
+    root.querySelector('h1').after(sub);
+    const updateSub = () => { sub.textContent = `> ${project.locations.length} joy // uslub: ${project.style ?? '-'}`; };
     const free = el('input', { type: 'text', value: project.style ?? '', placeholder: 'Yoki o\'z uslubingizni yozing' });
     const chips = el('div', { className: 'chips style-chips', role: 'group' });
     chips.setAttribute('aria-label', 'Uslub');
-    const mark = () => { for (const b of chips.children) b.setAttribute('aria-pressed', String(b.textContent === project.style)); };
+    const mark = () => { for (const b of chips.children) b.setAttribute('aria-pressed', String(b.textContent === project.style)); updateSub(); };
     for (const s of DEFAULTS.styles) {
       chips.append(el('button', { type: 'button', className: 'chip style-chip', textContent: s, onclick: () => {
         project.style = s; free.value = s; mark(); save();
@@ -43,6 +46,7 @@ export function render(container, ctx) {
           el('div', { className: 'row card-actions' }, el('span', { className: 'spacer' }), del)));
       }
       if (!project.locations.length) list.append(el('p', { className: 'muted', textContent: "Joylar yo'q." }));
+      updateSub();
     }
     drawLocations();
     root.append(chips, field('Erkin matn', free), el('h2', { textContent: 'Joylar' }), list);

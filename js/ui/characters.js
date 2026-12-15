@@ -4,7 +4,7 @@ import { saveImage, imageURL, updateProject } from '../store/db.js';
 import { validateImageFile, setCharacterImage, ensureSeeds, upsertCharacter } from '../core/uihelpers.js';
 import { runAi } from './aiRun.js';
 import { toast } from './dialogs.js';
-import { el, field, projectScreen } from './common.js';
+import { el, field, projectScreen, subline } from './common.js';
 import { icon, iconButton } from './icons.js';
 
 const SHEET_RECT = { x: 0, y: 0, w: 1024, h: 1024 };
@@ -13,6 +13,8 @@ const isAbort = (e) => e?.name === 'AbortError';
 export function render(container, ctx) {
   return projectScreen(container, ctx, 'Personajlar', (root, project, save) => {
     const grid = el('div', { className: 'masonry' });
+    const sub = subline();
+    root.querySelector('h1').after(sub);
     let unsubs = [];
 
     async function setImage(c, blob, thumb) {
@@ -123,6 +125,7 @@ export function render(container, ctx) {
       for (const off of unsubs) off();
       unsubs = [];
       grid.replaceChildren(add, ...project.characters.map(card));
+      sub.textContent = `> ${project.characters.length} personaj // seed bilan barqaror`;
       if (!project.characters.length) grid.append(el('p', { className: 'muted', textContent: "Hali personaj yo'q." }));
     }
     root.append(grid);

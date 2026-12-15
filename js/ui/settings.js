@@ -1,6 +1,6 @@
 import { loadSettings, saveSettings, normalizeOrder } from '../store/settings.js';
 import { toast } from './dialogs.js';
-import { el, screenTitle } from './common.js';
+import { el, screenTitle, subline } from './common.js';
 import { icon, iconButton } from './icons.js';
 
 const LABELS = { server: 'Komiks server', gemini: 'Gemini', openai: 'OpenAI', pollinations: 'Pollinations' };
@@ -111,5 +111,8 @@ export function render(container) {
   };
   form.append(keys, server, orderCard, models, general, el('div', { className: 'save-bar' }, save));
 
-  container.replaceChildren(el('section', { className: 'screen screen-settings' }, screenTitle('Sozlamalar'), form));
+  const root = el('section', { className: 'screen screen-settings' }, screenTitle('Sozlamalar'),
+    subline('> kalitlar faqat shu brauzerda // 4 provayder'), form);
+  root.dataset.scn = '06';
+  container.replaceChildren(root);
 }

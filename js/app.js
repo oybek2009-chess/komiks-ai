@@ -7,7 +7,7 @@ import * as comic from './ui/comic.js';
 import { parseHash } from './core/route.js';
 import { toast } from './ui/dialogs.js';
 import { getProject } from './store/db.js';
-import { needsDrawing } from './core/uihelpers.js';
+import { needsDrawing, formatClock } from './core/uihelpers.js';
 
 // Screen registry: later tasks replace the modules in js/ui/ (each exports render(container, ctx)).
 export const screens = { projects, settings, script, characters, style, comic };
@@ -87,3 +87,22 @@ window.addEventListener('komiks:project-changed', (e) => {
   const { projectId } = parseHash(location.hash);
   if (e.detail?.project?.id === projectId) setComicDot(e.detail.project);
 });
+
+// Decorative header clock: ticks once a second, paused while the tab is hidden.
+const clockEl = document.getElementById('sys-clock');
+const tzEl = document.getElementById('sys-tz');
+let clockTimer = null;
+function tick() {
+  const { time, tz } = formatClock(new Date());
+  if (clockEl) clockEl.textContent = time;
+  if (tzEl) tzEl.textContent = tz;
+}
+function syncClock() {
+  clearInterval(clockTimer);
+  clockTimer = null;
+  if (document.hidden || !clockEl) return;
+  tick();
+  clockTimer = setInterval(tick, 1000);
+}
+document.addEventListener('visibilitychange', syncClock);
+syncClock();
