@@ -38,6 +38,7 @@ export function mergeSettings(raw) {
     models,
     language: typeof r.language === 'string' && r.language ? r.language : DEFAULTS.language,
     askBeforePaid: typeof r.askBeforePaid === 'boolean' ? r.askBeforePaid : DEFAULTS.askBeforePaid,
+    comicCaps: typeof r.comicCaps === 'boolean' ? r.comicCaps : DEFAULTS.comicCaps,
   };
 }
 

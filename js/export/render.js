@@ -1,12 +1,22 @@
-import { PAGE, panelRects } from '../core/layout.js';
-import { FONT_FAMILY, BUBBLE_FONT_WEIGHT, INK, STROKE, coverRect, bubbleLayout } from '../core/comicmath.js';
+import { PAGE, pageSlots, pageBackground } from '../core/layout.js';
+import {
+  FONT_FAMILY, BUBBLE_FONT_WEIGHT, INK, STROKE, coverRect, bubbleLayout, connectorLayout, linkedPairs,
+  sfxLayout, normalizeSfxList, fadeBands,
+} from '../core/comicmath.js';
+
+export const PANEL_FILL = '#e4e1d6';
+export const BORDER = 6;
+export const INSET_OUTLINE = 12; // dark outline under a 6px white ring (3px white each side of the edge)
+export const INSET_RING = 6;
 
 let measureCtx = null;
 
 // Shared by the DOM bubbles and the canvas renderer so wrapping is identical.
-export function measureText(text, px) {
+// font: { fontStyle, fontWeight, fontFamily } (defaults to the bold bubble font).
+export function measureText(text, px, font) {
   if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
-  measureCtx.font = `${BUBBLE_FONT_WEIGHT} ${px}px ${FONT_FAMILY}`;
+  const f = font ?? { fontStyle: 'normal', fontWeight: BUBBLE_FONT_WEIGHT, fontFamily: FONT_FAMILY };
+  measureCtx.font = `${f.fontStyle === 'italic' ? 'italic ' : ''}${f.fontWeight} ${px}px ${f.fontFamily}`;
   return measureCtx.measureText(text).width;
 }
 
@@ -24,27 +34,152 @@ function pathShape(ctx, s) {
   }
 }
 
+function polyPath(ctx, pts) {
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+}
+
 export function drawBubble(ctx, b) {
   ctx.save();
   ctx.translate(b.x, b.y);
   ctx.beginPath();
   ctx.rect(0, 0, b.w, b.h);
   ctx.clip();
-  ctx.lineWidth = STROKE;
   ctx.lineJoin = 'round';
   ctx.strokeStyle = INK;
   for (const s of b.shapes) {
     pathShape(ctx, s);
     ctx.fillStyle = s.fill;
     ctx.fill();
-    if (s.stroke) ctx.stroke();
+    if (s.stroke) { ctx.lineWidth = s.lw ?? STROKE; ctx.stroke(); }
   }
   ctx.fillStyle = INK;
-  ctx.font = `${BUBBLE_FONT_WEIGHT} ${b.fontPx}px ${FONT_FAMILY}`;
+  ctx.font = `${b.fontStyle === 'italic' ? 'italic ' : ''}${b.fontWeight ?? BUBBLE_FONT_WEIGHT} ${b.fontPx}px ${b.fontFamily ?? FONT_FAMILY}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (const l of b.lines) ctx.fillText(l.text, l.x, l.y);
   ctx.restore();
+}
+
+export function drawConnector(ctx, c) {
+  polyPath(ctx, c.points);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.lineWidth = STROKE;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+}
+
+export function drawSfx(ctx, l) {
+  ctx.save();
+  ctx.translate(l.cx, l.cy);
+  ctx.rotate((l.rot * Math.PI) / 180);
+  ctx.transform(1, 0, Math.tan((l.skew * Math.PI) / 180), 1, 0, 0);
+  ctx.font = `${l.weight} ${l.fontPx}px ${l.font}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = l.lineWidth;
+  ctx.strokeStyle = l.outline;
+  ctx.strokeText(l.text, 0, 0);
+  ctx.fillStyle = l.fill;
+  ctx.fillText(l.text, 0, 0);
+  ctx.restore();
+}
+
+// Connectors and bubbles of a panel, in panel pixels (ctx already translated to the box).
+function drawDialogue(ctx, panel, box, measure, upper) {
+  for (const [a, b] of linkedPairs(panel.dialogue)) drawConnector(ctx, connectorLayout(a, b, box.w, box.h));
+  for (const d of panel.dialogue ?? []) drawBubble(ctx, bubbleLayout(d, box.w, box.h, measure, { upper }));
+}
+
+function drawSfxList(ctx, panel, box, measure) {
+  const list = normalizeSfxList(panel.sfx);
+  if (!list.length) return;
+  ctx.save();
+  ctx.translate(box.x, box.y);
+  for (const s of list) drawSfx(ctx, sfxLayout(s, box.w, box.h, measure));
+  ctx.restore();
+}
+
+function drawImage(ctx, bmp, r) {
+  if (bmp) {
+    const c = coverRect(bmp.width, bmp.height, r.w, r.h);
+    ctx.drawImage(bmp, c.sx, c.sy, c.sw, c.sh, r.x, r.y, r.w, r.h);
+  } else {
+    ctx.fillStyle = PANEL_FILL;
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+  }
+}
+
+// Draws a page onto ctx in page pixels. Source of truth for screen parity and export.
+// bitmaps: Map imageId -> drawable with width/height; measure(text, px, font) -> width.
+export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText, upper = false } = {}) {
+  const bg = pageBackground(page);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, PAGE.width, PAGE.height);
+  const slots = pageSlots(page.template);
+  const order = slots.map((s, i) => i).filter((i) => i < page.panels.length).sort((a, b) => slots[a].z - slots[b].z);
+  for (const i of order) {
+    const panel = page.panels[i];
+    const s = slots[i];
+    const r = s.box;
+    const bmp = panel.imageId ? bitmaps.get(panel.imageId) ?? null : null;
+    if (s.rect) {
+      // Legacy rect panels: unchanged drawing order (bubbles inside the clip, border on top).
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(r.x, r.y, r.w, r.h);
+      ctx.clip();
+      drawImage(ctx, bmp, r);
+      ctx.translate(r.x, r.y);
+      drawDialogue(ctx, panel, r, measure, upper);
+      ctx.restore();
+      ctx.lineWidth = BORDER;
+      ctx.strokeStyle = INK;
+      ctx.strokeRect(r.x, r.y, r.w, r.h);
+      drawSfxList(ctx, panel, r, measure);
+      continue;
+    }
+    ctx.save();
+    polyPath(ctx, s.pts);
+    ctx.clip();
+    drawImage(ctx, bmp, r);
+    if (s.frameless) {
+      for (const b of fadeBands(r, bg)) {
+        const g = ctx.createLinearGradient(...b.g);
+        g.addColorStop(0, b.from);
+        g.addColorStop(1, b.to);
+        ctx.fillStyle = g;
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+      }
+    }
+    ctx.restore();
+    if (!s.frameless) {
+      ctx.lineJoin = 'miter';
+      if (s.inset) {
+        polyPath(ctx, s.pts);
+        ctx.lineWidth = INSET_OUTLINE;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+        ctx.lineWidth = INSET_RING;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+      } else {
+        polyPath(ctx, s.pts);
+        ctx.lineWidth = BORDER;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+      }
+    }
+    ctx.save();
+    ctx.translate(r.x, r.y);
+    drawDialogue(ctx, panel, r, measure, upper);
+    ctx.restore();
+    drawSfxList(ctx, panel, r, measure);
+  }
 }
 
 async function loadBitmap(getImage, id) {
@@ -55,38 +190,21 @@ async function loadBitmap(getImage, id) {
   } catch { return null; }
 }
 
-// Source of truth for how a page looks; used by screen thumbnails and export.
-export async function renderPage(page, project, { getImage, scale = 1 } = {}) {
+// Renders a page to a new canvas (screen thumbnails and export).
+export async function renderPage(page, project, { getImage, scale = 1, upper = false } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(PAGE.width * scale);
   canvas.height = Math.round(PAGE.height * scale);
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, PAGE.width, PAGE.height);
-  const rects = panelRects(page.template);
-  for (let i = 0; i < Math.min(rects.length, page.panels.length); i++) {
-    const panel = page.panels[i];
-    const r = rects[i];
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(r.x, r.y, r.w, r.h);
-    ctx.clip();
-    const bmp = await loadBitmap(getImage, panel.imageId);
-    if (bmp) {
-      const c = coverRect(bmp.width, bmp.height, r.w, r.h);
-      ctx.drawImage(bmp, c.sx, c.sy, c.sw, c.sh, r.x, r.y, r.w, r.h);
-      bmp.close?.();
-    } else {
-      ctx.fillStyle = '#e4e1d6';
-      ctx.fillRect(r.x, r.y, r.w, r.h);
+  const bitmaps = new Map();
+  for (const panel of page.panels) {
+    if (panel.imageId && !bitmaps.has(panel.imageId)) {
+      const bmp = await loadBitmap(getImage, panel.imageId);
+      if (bmp) bitmaps.set(panel.imageId, bmp);
     }
-    ctx.translate(r.x, r.y);
-    for (const d of panel.dialogue ?? []) drawBubble(ctx, bubbleLayout(d, r.w, r.h, measureText));
-    ctx.restore();
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = INK;
-    ctx.strokeRect(r.x, r.y, r.w, r.h);
   }
+  drawPage(ctx, page, { bitmaps, measure: measureText, upper });
+  for (const bmp of bitmaps.values()) bmp.close?.();
   return canvas;
 }

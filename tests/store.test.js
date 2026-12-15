@@ -59,3 +59,9 @@ test('mergeSettings: proxyUrl defaults, is trimmed, and an empty string follows 
   assert.equal(mergeSettings({ proxyUrl: '' }).proxyUrl, DEFAULTS.proxyUrl);
   assert.equal(mergeSettings({ proxyUrl: 5 }).proxyUrl, DEFAULTS.proxyUrl);
 });
+
+test('mergeSettings: comic uppercase lettering defaults off', () => {
+  assert.equal(mergeSettings({}).comicCaps, false);
+  assert.equal(mergeSettings({ comicCaps: true }).comicCaps, true);
+  assert.equal(mergeSettings({ comicCaps: 'yes' }).comicCaps, false);
+});

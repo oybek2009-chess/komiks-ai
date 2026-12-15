@@ -119,14 +119,25 @@ function shoutPoints(w, h, spikes = 12) {
 }
 
 // Geometry shared by the DOM (SVG) bubbles and the canvas renderer, in bubble pixels.
-// shapes: {type:'rect'|'ellipse'|'poly'|'circle', fill, stroke, ...}; text: inner box for fitText.
-export function bubbleShape(kind, w, h) {
+// shapes: {type:'rect'|'ellipse'|'poly'|'circle', fill, stroke, lw?, ...}; text: inner box for fitText.
+// opts.tail: 'left' (default, the original look) | 'right' | 'center' | 'none' (first of a linked pair).
+export const CAPTION_FILL = '#fbf3dc';
+const CAPTION_LW = 2;
+
+export function bubbleShape(kind, w, h, { tail = 'left' } = {}) {
   const sw = STROKE / 2;
   const white = '#ffffff';
   if (kind === 'narration') {
     return {
       shapes: [{ type: 'rect', x: sw, y: sw, w: w - STROKE, h: h - STROKE, r: 0, fill: '#fff1a8', stroke: true }],
       text: { x: 10, y: 6, w: Math.max(1, w - 20), h: Math.max(1, h - 12) },
+    };
+  }
+  if (kind === 'caption') {
+    const c = CAPTION_LW / 2;
+    return {
+      shapes: [{ type: 'rect', x: c, y: c, w: w - CAPTION_LW, h: h - CAPTION_LW, r: 0, fill: CAPTION_FILL, stroke: true, lw: CAPTION_LW }],
+      text: { x: 14, y: 8, w: Math.max(1, w - 28), h: Math.max(1, h - 16) },
     };
   }
   if (kind === 'shout') {
@@ -146,35 +157,167 @@ export function bubbleShape(kind, w, h) {
     return { shapes, text: { x: w * 0.14, y: bh * 0.14, w: Math.max(1, w * 0.72), h: Math.max(1, bh * 0.72) } };
   }
   // speech (default)
-  const L = [w * 0.2, bh - 4];
-  const R = [w * 0.42, bh - 4];
-  const T = [w * 0.12, h - sw];
+  const r = Math.min(26, bh * 0.3);
+  const pad = Math.max(8, Math.min(w, bh) * 0.06) + r * 0.3;
+  const body = { type: 'rect', x: sw, y: sw, w: w - STROKE, h: bh - STROKE, r, fill: white, stroke: true };
+  const text = { x: pad, y: pad, w: Math.max(1, w - 2 * pad), h: Math.max(1, bh - 2 * pad) };
+  if (tail === 'none') return { shapes: [body], text };
+  const TAILS = { left: [0.2, 0.42, 0.12], right: [0.58, 0.8, 0.88], center: [0.4, 0.6, 0.5] };
+  const [l, rr, t] = TAILS[tail] ?? TAILS.left;
+  const L = [w * l, bh - 4];
+  const R = [w * rr, bh - 4];
+  const T = [w * t, h - sw];
   const edge = (p, y) => lerp(p[0], T[0], (y - p[1]) / (T[1] - p[1]));
   const y0 = bh - sw;
   const y1 = bh + sw;
   const patch = [[edge(L, y0) + sw, y0], [edge(R, y0) - sw, y0], [edge(R, y1) - sw, y1], [edge(L, y1) + sw, y1]];
-  const r = Math.min(26, bh * 0.3);
-  const pad = Math.max(8, Math.min(w, bh) * 0.06) + r * 0.3;
   return {
     shapes: [
       { type: 'poly', points: [L, R, T], fill: white, stroke: true },
-      { type: 'rect', x: sw, y: sw, w: w - STROKE, h: bh - STROKE, r, fill: white, stroke: true },
+      body,
       { type: 'poly', points: patch, fill: white, stroke: false },
     ],
-    text: { x: pad, y: pad, w: Math.max(1, w - 2 * pad), h: Math.max(1, bh - 2 * pad) },
+    text,
   };
 }
 
+// Font of a dialogue kind: captions are italic regular, everything else bold upright.
+export function bubbleFont(kind) {
+  return kind === 'caption'
+    ? { fontStyle: 'italic', fontWeight: 400, fontFamily: FONT_FAMILY }
+    : { fontStyle: 'normal', fontWeight: BUBBLE_FONT_WEIGHT, fontFamily: FONT_FAMILY };
+}
+
 // Full layout for one dialogue line inside a panel of panelW x panelH (page pixels).
-export function bubbleLayout(d, panelW, panelH, measure) {
+// measure(text, px, font) -> width; opts.upper: comic uppercase lettering.
+export function bubbleLayout(d, panelW, panelH, measure, { upper = false } = {}) {
   const w = Math.max(1, d.w * panelW);
   const h = Math.max(1, d.h * panelH);
-  const { shapes, text } = bubbleShape(d.kind, w, h);
-  const fit = fitText(String(d.text ?? ''), { w: text.w, h: text.h }, measure);
+  const { shapes, text } = bubbleShape(d.kind, w, h, d.tail ? { tail: d.tail } : {});
+  const font = bubbleFont(d.kind);
+  const raw = String(d.text ?? '');
+  const fit = fitText(upper ? raw.toUpperCase() : raw, { w: text.w, h: text.h }, (t, px) => measure(t, px, font));
   const lh = fit.fontPx * 1.2;
   const top = text.y + (text.h - fit.lines.length * lh) / 2;
   const lines = fit.lines.map((t, i) => ({ text: t, x: text.x + text.w / 2, y: top + (i + 0.5) * lh }));
-  return { x: d.x * panelW, y: d.y * panelH, w, h, shapes, fontPx: fit.fontPx, overflow: fit.overflow, lines };
+  return { x: d.x * panelW, y: d.y * panelH, w, h, shapes, fontPx: fit.fontPx, overflow: fit.overflow, lines, ...font };
+}
+
+// Body centre of a bubble box in panel pixels (speech bodies leave room for the tail).
+function bodyCenter(d, pw, ph) {
+  const w = d.w * pw, h = d.h * ph;
+  const bh = d.kind === 'speech' || d.kind === 'thought' || !d.kind ? h - Math.min(h * 0.2, 40) : h;
+  return [d.x * pw + w / 2, d.y * ph + bh / 2];
+}
+
+// Bar joining two linked bubbles of one speaker; drawn under both so only the middle shows.
+export const CONNECTOR_WIDTH = 18;
+export function connectorLayout(a, b, pw, ph) {
+  const from = bodyCenter(a, pw, ph), to = bodyCenter(b, pw, ph);
+  const dx = to[0] - from[0], dy = to[1] - from[1];
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = (-dy / len) * (CONNECTOR_WIDTH / 2), ny = (dx / len) * (CONNECTOR_WIDTH / 2);
+  return {
+    from, to,
+    points: [[from[0] + nx, from[1] + ny], [to[0] + nx, to[1] + ny], [to[0] - nx, to[1] - ny], [from[0] - nx, from[1] - ny]],
+  };
+}
+
+// Linked pairs inside a panel's dialogue: line i+1 has link: true.
+export function linkedPairs(dialogue) {
+  const out = [];
+  (dialogue ?? []).forEach((d, i) => { if (i > 0 && d?.link) out.push([dialogue[i - 1], d]); });
+  return out;
+}
+
+// ---- Sound effects (drawn by the app, never by the image model) ----
+export const SFX_FONT = 'Impact, "Arial Black", "Haettenschweiler", "Franklin Gothic Bold", sans-serif';
+export const SFX_WEIGHT = 900;
+export const SFX_COLORS = ['#ff6a00', '#ff2d2d', '#ffd400', '#ff8c1a'];
+export const SFX_MAX = 12;
+const SFX_OVER = 0.08; // how far an SFX may stick out of its panel (fraction)
+
+export function clampRotation(deg, max = 12) {
+  const v = Number.isFinite(deg) ? deg : 0;
+  return Math.max(-max, Math.min(max, v));
+}
+
+const num = (v, d) => (Number.isFinite(v) ? v : d);
+
+export function clampSfx(s) {
+  const text = String(s?.text ?? '').trim().toUpperCase().slice(0, SFX_MAX);
+  if (!text) return null;
+  const w = Math.min(1, Math.max(MIN_W, num(s.w, 0.42)));
+  const h = Math.min(0.6, Math.max(MIN_H, num(s.h, 0.2)));
+  const x = Math.min(1 + SFX_OVER - w, Math.max(-SFX_OVER, num(s.x, 1 - w)));
+  const y = Math.min(1 + SFX_OVER - h, Math.max(-SFX_OVER, num(s.y, 1 - h)));
+  return {
+    text, x, y, w, h,
+    rot: clampRotation(s.rot),
+    skew: clampRotation(s.skew, 10),
+    color: SFX_COLORS.includes(s.color) ? s.color : SFX_COLORS[0],
+  };
+}
+
+export function normalizeSfxList(list) {
+  return Array.isArray(list) ? list.map((s) => (s && typeof s === 'object' ? clampSfx(s) : null)).filter(Boolean) : [];
+}
+
+export function moveSfx(start, dx, dy) {
+  return clampSfx({ ...start, x: start.x + dx, y: start.y + dy });
+}
+
+export function resizeSfx(start, dw, dh) {
+  return clampSfx({ ...start, w: start.w + dw, h: start.h + dh });
+}
+
+function rand01(seed, salt) {
+  let h = (Math.imul((seed >>> 0) ^ 0x9e3779b9, 0x85ebca6b) + salt * 0x27d4eb2d) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+  return ((h ^ (h >>> 12)) >>> 0) / 4294967296;
+}
+
+// New SFX in the panel corner opposite the bubbles, slightly overflowing the border.
+export function placeSfx(dialogue, text, seed = 0) {
+  const boxes = (dialogue ?? []).filter((d) => d && Number.isFinite(d.x) && d.w > 0);
+  const cx = boxes.length ? boxes.reduce((k, d) => k + d.x + d.w / 2, 0) / boxes.length : 0.25;
+  const cy = boxes.length ? boxes.reduce((k, d) => k + d.y + d.h / 2, 0) / boxes.length : 0.25;
+  const w = 0.42, h = 0.2, over = 0.04;
+  const x = cx < 0.5 ? 1 - w + over : -over;
+  const y = cy < 0.5 ? 1 - h + over : -over;
+  const rot = -12 + rand01(seed, 1) * 24;
+  const skew = -8 + rand01(seed, 2) * 16;
+  const color = SFX_COLORS[Math.floor(rand01(seed, 3) * SFX_COLORS.length)];
+  return clampSfx({ text, x, y, w, h, rot: Math.round(rot), skew: Math.round(skew), color });
+}
+
+// Canvas/SVG layout of one SFX in panel pixels; the text is centred at (cx, cy) and transformed
+// by rotate(rot) then skewX(skew).
+export function sfxLayout(s, panelW, panelH, measure) {
+  const w = s.w * panelW, h = s.h * panelH;
+  const font = { fontStyle: 'normal', fontWeight: SFX_WEIGHT, fontFamily: SFX_FONT };
+  const unit = Math.max(1e-6, measure(s.text, 100, font) / 100);
+  const fontPx = Math.max(8, Math.min(h * 0.85, (w * 0.9) / unit));
+  return {
+    text: s.text, cx: s.x * panelW + w / 2, cy: s.y * panelH + h / 2, x: s.x * panelW, y: s.y * panelH, w, h,
+    rot: s.rot, skew: s.skew, fontPx, font: SFX_FONT, weight: SFX_WEIGHT,
+    fill: s.color, outline: INK, lineWidth: Math.max(4, fontPx * 0.14),
+  };
+}
+
+// Frameless panels fade into the page: four inward gradient bands along the bounding box.
+export function fadeBands(box, bg) {
+  const hex = String(bg).replace('#', '');
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) || 0);
+  const from = `rgba(${r},${g},${b},1)`, to = `rgba(${r},${g},${b},0)`;
+  const fx = Math.round(box.w * 0.08), fy = Math.round(box.h * 0.08);
+  const { x, y, w, h } = box;
+  return [
+    { x, y, w: fx, h, g: [x, y, x + fx, y], from, to },
+    { x: x + w - fx, y, w: fx, h, g: [x + w, y, x + w - fx, y], from, to },
+    { x, y, w, h: fy, g: [x, y, x, y + fy], from, to },
+    { x, y: y + h - fy, w, h: fy, g: [x, y + h, x, y + h - fy], from, to },
+  ];
 }
 
 // Steps a generation run goes through (matches generate.js): the script is written only by a

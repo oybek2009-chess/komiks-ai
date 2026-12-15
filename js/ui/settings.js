@@ -93,9 +93,11 @@ export function render(container) {
   const lang = el('select', {});
   for (const [v, t] of [['uz', "O'zbekcha"], ['ru', 'Ruscha'], ['en', 'Inglizcha']]) lang.append(el('option', { value: v, textContent: t, selected: v === s.language }));
   const paid = el('input', { type: 'checkbox', checked: s.askBeforePaid });
+  const caps = el('input', { type: 'checkbox', checked: s.comicCaps });
   const general = section('Umumiy',
     el('label', { className: 'field' }, el('span', { textContent: 'Til' }), lang),
-    el('label', { className: 'check' }, paid, el('span', { textContent: "Pullik provayderga o'tishdan oldin so'rash" })));
+    el('label', { className: 'check' }, paid, el('span', { textContent: "Pullik provayderga o'tishdan oldin so'rash" })),
+    el('label', { className: 'check' }, caps, el('span', { textContent: 'Komiks harflari (BOSH HARF)' })));
 
   const save = el('button', { type: 'button', className: 'primary', textContent: 'Saqlash' });
   save.onclick = () => {
@@ -106,6 +108,7 @@ export function render(container) {
       models: Object.fromEntries(Object.entries(modelInputs).map(([p, m]) => [p, Object.fromEntries(Object.entries(m).map(([k, i]) => [k, i.value]))])),
       language: lang.value,
       askBeforePaid: paid.checked,
+      comicCaps: caps.checked,
     };
     try { saveSettings(next); toast('Sozlamalar saqlandi', 'ok'); } catch { toast('Saqlab bo\'lmadi', 'error'); }
   };

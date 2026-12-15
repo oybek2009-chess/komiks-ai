@@ -3,6 +3,7 @@ import { serializeProject } from '../core/project.js';
 import { projectImageIds } from '../store/imagerefs.js';
 import { getImage } from '../store/db.js';
 import { renderPage } from './render.js';
+import { loadSettings } from '../store/settings.js';
 import { bytesToDataUrl } from './imagedata.js';
 import { pngName, pdfName, jsonName } from './names.js';
 
@@ -29,7 +30,7 @@ const toBlob = (canvas, type, q) => new Promise((res, rej) =>
 export async function downloadPagePNG(project, pageIndex) {
   const page = exportPages(project)[pageIndex];
   if (!page) throw new Error('Sahifa topilmadi');
-  const canvas = await renderPage(page, project, { getImage, scale: 1 });
+  const canvas = await renderPage(page, project, { getImage, scale: 1, upper: loadSettings().comicCaps });
   downloadBlob(await toBlob(canvas, 'image/png'), pngName(project.name, pageIndex));
 }
 
@@ -58,7 +59,7 @@ export async function downloadPDF(project) {
   const w = doc.internal.pageSize.getWidth();
   const h = (w * PAGE.height) / PAGE.width; // keep comic page aspect
   for (let i = 0; i < pages.length; i++) {
-    const canvas = await renderPage(pages[i], project, { getImage, scale: 1 });
+    const canvas = await renderPage(pages[i], project, { getImage, scale: 1, upper: loadSettings().comicCaps });
     if (i) doc.addPage();
     doc.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, w, h);
   }

@@ -13,4 +13,5 @@ export const DEFAULTS = {
   templates: [1, 2, 3, 4, 6],
   language: 'uz',
   askBeforePaid: true,
+  comicCaps: false, // "Komiks harflari (BOSH HARF)": uppercase lettering in bubbles
 };
