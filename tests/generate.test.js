@@ -82,7 +82,9 @@ test('image call gets rect, refs, seed of first character, settings', async () =
   assert.equal(await gem[0].opts.refs[0].text(), 'ref');
   assert.ok(gem[0].opts.rect.w > 0);
   assert.equal(gem[0].opts.settings, e.opts.settings);
-  assert.match(gem[0].prompt, /no text, no letters, no speech bubbles, no captions/);
+  assert.match(gem[0].prompt, /wordless illustration/i);
+  assert.match(gem[0].prompt, /no writing\.$/);
+  assert.doesNotMatch(gem[0].prompt, /speech bubbles|captions/i);
 });
 
 test('reviewBeforeImages stops after split with no images', async () => {

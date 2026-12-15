@@ -1,7 +1,10 @@
 import { uid } from '../core/project.js';
 
 const PARSE_ERROR = "AI javobini tushunib bo'lmadi";
-const NO_TEXT = 'no text, no letters, no speech bubbles, no captions';
+// FLUX has no negative prompt and tends to draw whatever words a prompt names, so image prompts
+// describe a wordless picture up front and keep only a short no-writing clause at the end.
+const WORDLESS = 'Wordless illustration with blank signs and blank screens and clean background surfaces.';
+const NO_WRITING = 'Pure artwork, no writing.';
 const KINDS = new Set(['speech', 'thought', 'shout', 'narration']);
 const LANG_NAMES = { uz: 'Uzbek (Latin script)', en: 'English', ru: 'Russian' };
 
@@ -103,18 +106,18 @@ export function parsePanels(text, project) {
 }
 
 export function buildImagePrompt(panel, project) {
-  const parts = [`Comic book panel. Style: ${project.style}.`, `Scene: ${panel.description}.`];
+  const parts = [WORDLESS, `Comic book panel. Style: ${project.style}.`, `Scene: ${panel.description}.`];
   const loc = (project.locations ?? []).find((l) => l.id === panel.locationId);
   if (loc) parts.push(`Location: ${loc.name}${loc.description ? ' - ' + loc.description : ''}.`);
   for (const id of panel.characterIds ?? []) {
     const c = (project.characters ?? []).find((x) => x.id === id);
     if (c) parts.push(`Character ${c.name}: ${c.description ?? ''}.`);
   }
-  parts.push(`Keep characters visually consistent. ${NO_TEXT}.`);
+  parts.push(`Keep characters visually consistent. ${NO_WRITING}`);
   return parts.join(' ');
 }
 
 export function buildCharacterSheetPrompt(character, style) {
-  return `Character reference sheet, full body, neutral pose, plain background. Style: ${style}. `
-    + `Character ${character.name}: ${character.description ?? ''}. ${NO_TEXT}.`;
+  return `${WORDLESS} Character reference sheet, full body, neutral pose, plain background. Style: ${style}. `
+    + `Character ${character.name}: ${character.description ?? ''}. ${NO_WRITING}`;
 }

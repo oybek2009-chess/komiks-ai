@@ -23,6 +23,8 @@ export function confirmDialog(title, message, okLabel = 'OK', { danger = true } 
     box.setAttribute('aria-modal', 'true');
     const h = document.createElement('h2');
     h.textContent = title;
+    h.id = `dlg-${Date.now().toString(36)}`;
+    box.setAttribute('aria-labelledby', h.id);
     const p = document.createElement('p');
     p.textContent = message;
     const row = document.createElement('div');
@@ -36,7 +38,13 @@ export function confirmDialog(title, message, okLabel = 'OK', { danger = true } 
     box.append(h, p, row);
     overlay.appendChild(box);
     const done = (v) => { document.removeEventListener('keydown', onKey); overlay.remove(); resolve(v); };
-    const onKey = (e) => { if (e.key === 'Escape') done(false); };
+    const onKey = (e) => {
+      if (e.key === 'Escape') done(false);
+      else if (e.key === 'Tab') { // keep focus inside the dialog
+        e.preventDefault();
+        (document.activeElement === ok ? cancel : ok).focus();
+      }
+    };
     cancel.onclick = () => done(false);
     ok.onclick = () => done(true);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) done(false); });

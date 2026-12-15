@@ -113,7 +113,7 @@
 .bubble:hover .bubble-handle { opacity: 1; }
 
 .actionbar {
-  position: sticky; bottom: 16px; z-index: 30;
+  position: sticky; bottom: 16px; z-index: var(--z-bar);
   display: flex; align-items: center; gap: 10px; width: max-content; max-width: 100%;
   margin: 24px auto 0; padding: 10px; background: #000;
   border: 1px solid var(--line); border-top: 1px solid var(--accent);

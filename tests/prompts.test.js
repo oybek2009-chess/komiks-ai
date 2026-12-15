@@ -40,14 +40,26 @@ test('invalid throws Uzbek error', () => {
 });
 test('image prompt', () => {
   const pr = buildImagePrompt(parsePanels(json, project)[0], project);
-  assert.match(pr, /no text/);
+  assertWordless(pr);
   assert.match(pr, /tall boy with red cap/);
   assert.match(pr, /sunny city park/);
   assert.match(pr, /manga/);
-  assert.match(pr, /no text, no letters, no speech bubbles, no captions/);
 });
 test('split prompt has count; script prompt; sheet prompt', () => {
   assert.match(buildSplitPrompt(project), /exactly 5 panels/);
   assert.match(buildScriptPrompt('idea', 'uz', 7), /7/);
-  assert.match(buildCharacterSheetPrompt(project.characters[0], 'manga'), /tall boy with red cap/);
+  const sheet = buildCharacterSheetPrompt(project.characters[0], 'manga');
+  assert.match(sheet, /tall boy with red cap/);
+  assertWordless(sheet);
 });
+
+// Image prompts describe a wordless picture up front (FLUX has no negative prompt, so naming
+// "speech bubbles"/"captions" tends to draw them) and end with a short no-writing clause.
+function assertWordless(pr) {
+  const head = pr.slice(0, 160);
+  assert.match(head, /wordless illustration/i);
+  assert.match(head, /blank signs and blank screens/);
+  assert.match(head, /clean background surfaces/);
+  assert.match(pr, /no writing\.$/);
+  assert.doesNotMatch(pr, /speech bubbles|captions/i);
+}
