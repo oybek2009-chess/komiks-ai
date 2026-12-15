@@ -143,3 +143,44 @@ test('the default converter keeps the blob when there is no canvas (Node)', asyn
   const blob = await createHorde({ now: c.now, sleep: c.sleep }).generateImage('x', { rect });
   assert.equal(blob.type, 'image/webp');
 });
+
+// ---- text (anonymous, slow last resort)
+function textServer(statuses) {
+  const calls = [];
+  let k = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    url = String(url);
+    const method = init.method ?? 'GET';
+    calls.push({ url, method, body: init.body ? JSON.parse(init.body) : null });
+    if (url === `${B}/generate/text/async`) return json({ id: 't1' }, 202);
+    if (url === `${B}/generate/text/status/t1`) return method === 'DELETE' ? json({ ok: true }) : json({ is_possible: true, faulted: false, ...statuses[Math.min(k++, statuses.length - 1)] });
+    throw new Error(`unexpected ${url}`);
+  };
+  return calls;
+}
+
+test('horde text: gemma chat template, listed instruct model only, code fence removed, queue shown', async () => {
+  const { HORDE_TEXT_MODELS } = await import('../js/ai/providers/horde.js');
+  const c = clock();
+  const calls = textServer([{ done: false, queue_position: 3, wait_time: 40 }, { done: true, generations: [{ text: '```json\n{"idea": "Salom"}\n```' }] }]);
+  const seen = [];
+  const out = await make(c).generateText('Write an idea', { json: true, onStatus: (s) => seen.push(s) });
+  assert.equal(out, '{"idea": "Salom"}');
+  const body = calls[0].body;
+  assert.deepEqual(body.models, HORDE_TEXT_MODELS);
+  assert.ok(!HORDE_TEXT_MODELS.some((m) => /heretic|uncensored/i.test(m)));
+  assert.ok(body.prompt.startsWith('<start_of_turn>user\nWrite an idea\n\nRespond with valid JSON only.<end_of_turn>'));
+  assert.ok(body.prompt.endsWith('<start_of_turn>model\n'));
+  assert.deepEqual(body.params.stop_sequence, ['<end_of_turn>']);
+  assert.ok(seen.some((s) => /navbati: 3/.test(s)));
+  assert.ok(!calls.some((x) => x.method === 'DELETE'));
+});
+
+test('horde text: timeout cancels the job; faulted is a server error', async () => {
+  const c = clock();
+  const calls = textServer([{ done: false }]);
+  await assert.rejects(make(c).generateText('x'), (e) => e.kind === 'server' && /timeout/.test(e.message));
+  assert.ok(calls.some((x) => x.method === 'DELETE' && x.url.endsWith('/generate/text/status/t1')));
+  textServer([{ faulted: true }]);
+  await assert.rejects(make(clock()).generateText('x'), (e) => e.kind === 'server');
+});

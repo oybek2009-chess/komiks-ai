@@ -2,7 +2,7 @@ import { ProviderError } from './errors.js';
 import { setRequestTimeout, TIMEOUT_MS } from './providers/http.js';
 
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// A provider without generateText (AI Horde) is skipped for text; one with neither method (test
+// A provider without generateText is skipped for text; one with neither method (test
 // fakes) takes every capability.
 const METHOD = { text: 'generateText', image: 'generateImage' };
 const can = (p, capability) => !METHOD[capability] || !('generateText' in p || 'generateImage' in p) || typeof p[METHOD[capability]] === 'function';

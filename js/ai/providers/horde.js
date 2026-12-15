@@ -26,6 +26,16 @@ const STEPS = 20;
 const POLL_MS = 5000;
 const SUBMIT_GAP_MS = 600; // the API allows 2 requests a second
 export const TIMEOUT_MS = 6 * 60 * 1000;
+// Text: an instruct model that writes usable Uzbek (live 2026-12-15: ~3.5 min, clean JSON).
+// Uncensored/roleplay community models are deliberately not listed.
+export const HORDE_TEXT_MODELS = ['koboldcpp/gemma-4-E4B-it'];
+export const TEXT_TIMEOUT_MS = 9 * 60 * 1000;
+const TEXT_MAX_LENGTH = 2048;
+const TEXT_CONTEXT = 8192;
+export const gemmaPrompt = (prompt, json) =>
+  `<start_of_turn>user\n${String(prompt)}${json ? '\n\nRespond with valid JSON only.' : ''}<end_of_turn>\n<start_of_turn>model\n`;
+// The model often wraps JSON in a code fence: hand back the inside.
+export const unfence = (t) => String(t ?? '').replace(/^\s*```[a-z]*\s*\n?/i, '').replace(/\n?```\s*$/, '').trim();
 
 const r64 = (v) => Math.max(256, Math.round(v / 64) * 64);
 function sizeFor(rect, long) {
@@ -60,6 +70,7 @@ export async function canvasJpeg(blob) {
 export function createHorde({ now = () => Date.now(), sleep = abortableSleep, toJpeg = canvasJpeg, pollMs = POLL_MS, timeoutMs = TIMEOUT_MS } = {}) {
   let tier = 0; // first size step that was accepted; later jobs start there
   let tail = Promise.resolve(); // one job at a time: anonymous users get a small share anyway
+  let textTail = Promise.resolve();
 
   const call = (path, init, signal) => request(ID, `${BASE}${path}`, { headers: HORDE_HEADERS, ...init }, { signal });
   const cancel = (id) => fetch(`${BASE}/generate/status/${id}`, { method: 'DELETE', headers: HORDE_HEADERS, signal: AbortSignal.timeout(10000) }).catch(() => {});
@@ -102,6 +113,43 @@ export function createHorde({ now = () => Date.now(), sleep = abortableSleep, to
     }
   }
 
+  async function textJob(prompt, { json = false, signal, onStatus } = {}) {
+    const body = {
+      prompt: gemmaPrompt(prompt, json),
+      params: { max_length: TEXT_MAX_LENGTH, max_context_length: TEXT_CONTEXT, temperature: 0.7, n: 1, stop_sequence: ['<end_of_turn>'] },
+      models: HORDE_TEXT_MODELS,
+    };
+    const data = await readJson(await call('/generate/text/async', { method: 'POST', body: JSON.stringify(body) }, signal), ID);
+    if (typeof data?.id !== 'string' || !data.id) throw fail('no job id');
+    const id = data.id;
+    let finished = false;
+    try {
+      const start = now();
+      for (;;) {
+        if (now() - start >= TEXT_TIMEOUT_MS) throw fail("matn 9 daqiqa ichida tayyor bo'lmadi (timeout)");
+        await sleep(pollMs, signal);
+        let st;
+        try {
+          st = await readJson(await call(`/generate/text/status/${id}`, { method: 'GET' }, signal), ID);
+        } catch (e) {
+          if (e instanceof ProviderError && e.kind === 'quota') { await sleep(Math.min(30, e.retryAfter ?? 5) * 1000, signal); continue; }
+          throw e;
+        }
+        if (st?.faulted) throw fail('ish xato bilan tugadi');
+        if (st?.is_possible === false) throw fail("bu ishni bajaradigan ishchi yo'q");
+        if (st?.done) {
+          finished = true;
+          const text = unfence(st?.generations?.[0]?.text);
+          if (!text) throw blocked(ID, 'no text in response');
+          return text;
+        }
+        onStatus?.(`AI Horde (matn) navbati: ${st?.queue_position ?? 0} (≈${st?.wait_time ?? 0} s)`);
+      }
+    } finally {
+      if (!finished) fetch(`${BASE}/generate/text/status/${id}`, { method: 'DELETE', headers: HORDE_HEADERS, signal: AbortSignal.timeout(10000) }).catch(() => {});
+    }
+  }
+
   async function job(prompt, { rect, seed, signal, onStatus } = {}) {
     const id = await submit(prompt, rect, seed, signal);
     let finished = false;
@@ -127,6 +175,12 @@ export function createHorde({ now = () => Date.now(), sleep = abortableSleep, to
     name: 'AI Horde (bepul, navbat)',
     paid: false,
     isConfigured: () => true,
+    // Slow (minutes) last-resort text; one text job at a time.
+    generateText(prompt, opts = {}) {
+      const run = textTail.then(() => textJob(prompt, opts));
+      textTail = run.catch(() => {});
+      return run;
+    },
     // refs are ignored: no reference-image input here. onStatus(text): queue position for the UI.
     generateImage(prompt, opts = {}) {
       const run = tail.then(() => job(prompt, opts));
