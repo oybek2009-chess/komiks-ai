@@ -14,3 +14,7 @@
 .cx-out { font: 600 .8rem/1 var(--mono); min-width: 3em; }
 .cx-tint { display: flex; align-items: center; gap: 8px; }
 .cx-tint input[type=color] { width: 40px; height: 28px; padding: 0; border: 1px solid var(--line); }
+.changed-dot { display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: var(--accent); vertical-align: middle; flex: none; }
+.changed-dot[hidden] { display: none; }
+.settings-find { flex-wrap: wrap; }
+.settings-only { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; white-space: nowrap; }

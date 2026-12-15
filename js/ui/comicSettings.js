@@ -9,7 +9,8 @@ import { downloadBlob } from '../export/export.js';
 import { toast } from './dialogs.js';
 import { el } from './common.js';
 import { comicSections } from './csSections.js';
-import { foldable } from './settingsNav.js';
+import { foldable, changedDot } from './settingsNav.js';
+import { sectionChanged, rowChanged } from '../core/changed.js';
 import { previewPage, previewTemplate, sampleBitmaps } from './csPreview.js';
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -62,11 +63,24 @@ export function mountComicSettings() {
     }
   }
   const schedule = () => { clearTimeout(drawTimer); drawTimer = setTimeout(drawPreview, 120); };
-  const changed = () => { comic = normalizeComicSettings(comic); for (const s of syncers) s(); persist(); schedule(); };
-  const bind = (control) => { syncers.push(control.sync); return control.row; };
-  const at = (group, key) => [() => comic[group][key], (v) => { comic[group][key] = v; changed(); }];
+  // "changed from the default": a dot per section, data-changed per row (Faqat o'zgartirilganlar)
+  const marked = [], dots = [];
+  const mark = () => {
+    for (const row of marked) row.dataset.changed = String(row.dataset.path === 'caps' ? caps : rowChanged(comic, row.dataset.path));
+    for (const { dot, s } of dots) dot.hidden = !(sectionChanged(comic, s.groups) || (s.caps && caps));
+  };
+  const changed = () => { comic = normalizeComicSettings(comic); for (const s of syncers) s(); mark(); persist(); schedule(); };
+  let lastPath = null; // the row being built reads its value through at(): that is its path
+  const bind = (control) => {
+    syncers.push(control.sync);
+    if (lastPath) { control.row.dataset.path = lastPath; marked.push(control.row); }
+    lastPath = null;
+    return control.row;
+  };
+  const at = (group, key) => { lastPath = `${group}.${key}`; return [() => comic[group][key], (v) => { comic[group][key] = v; changed(); }]; };
 
-  const sections = comicSections({ at, bind, gen: () => comic.gen, caps: () => caps, setCaps: (v) => { caps = v; changed(); } }).map((s, i) => {
+  const capsAt = () => { lastPath = 'caps'; return caps; }; // read while its row is built
+  const sections = comicSections({ at, bind, gen: () => comic.gen, caps: capsAt, setCaps: (v) => { caps = v; changed(); } }).map((s, i) => {
     const reset = el('button', { type: 'button', className: 'cs-reset', textContent: '↺ Standart' });
     reset.setAttribute('aria-label', `${s.title}: standart qiymatlar`);
     reset.onclick = () => {
@@ -74,7 +88,9 @@ export function mountComicSettings() {
       if (s.caps) caps = false;
       changed();
     };
-    const d = foldable(`c-${s.id}`, [el('span', { className: 'cs-num-h', textContent: `/${String(i + 1).padStart(2, '0')}` }), ` ${s.title}`],
+    const dot = changedDot();
+    dots.push({ dot, s });
+    const d = foldable(`c-${s.id}`, [el('span', { className: 'cs-num-h', textContent: `/${String(i + 1).padStart(2, '0')}` }), ` ${s.title}`, dot],
       el('div', { className: 'cs-body' }, ...s.rows, el('div', { className: 'cs-foot' }, reset)), { title: s.title, defaultOpen: i === 0 });
     d.id = `s-c-${s.id}`;
     return d;
@@ -107,6 +123,7 @@ export function mountComicSettings() {
         el('div', { className: 'cs-tools' }, resetAll, exportBtn, importBtn, file)),
       el('div', { className: 'cs-preview' }, canvas, el('span', { className: 'cs-preview-label', textContent: 'NAMUNA' }))));
   root.querySelector('h2').dataset.num = 'K';
+  mark();
   drawPreview();
   return root;
 }

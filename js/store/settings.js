@@ -109,6 +109,19 @@ export function importSettings(current, text) {
   return mergeSettings({ ...rest, ...keep });
 }
 
+// Which top-level Settings sections differ from the defaults (the keys and the Puter sign-in never
+// count): { server, order, models, general }.
+export function topChanged(settings) {
+  const s = mergeSettings(settings), d = mergeSettings({});
+  const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  return {
+    server: s.proxyUrl !== d.proxyUrl,
+    order: !eq(s.order, d.order) || !eq(s.disabledProviders, d.disabledProviders),
+    models: !eq(s.models, d.models),
+    general: !eq(s.general, d.general) || s.language !== d.language || s.askBeforePaid !== d.askBeforePaid,
+  };
+}
+
 // "Hammasini standartga qaytarish": defaults everywhere, keys and Puter state kept.
 export function resetSettings(current) {
   const cur = mergeSettings(current);

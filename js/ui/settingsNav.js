@@ -44,26 +44,35 @@ export function sectionIndex(items) {
   return el('div', { className: 'settings-nav' }, nav, pick);
 }
 
+// A small dot in a section's summary, shown while the section differs from its defaults.
+export function changedDot() {
+  const dot = el('span', { className: 'changed-dot', hidden: true, title: 'Standartdan farq qiladi' });
+  dot.setAttribute('aria-label', "o'zgartirilgan");
+  return dot;
+}
+
 // Filters rows and sections under root; an empty query restores the remembered open states.
-export function filterSettings(root, query) {
+// changedOnly ("Faqat o'zgartirilganlar"): only rows marked data-changed="true" stay.
+export function filterSettings(root, query, { changedOnly = false } = {}) {
   const q = String(query ?? '').trim();
-  searching = !!q;
+  searching = !!q || changedOnly;
   const open = loadOpenSections();
   let hits = 0;
   for (const sec of root.querySelectorAll('details[data-sid]')) {
     const titleHit = !!q && matchesQuery(sec.dataset.title, q);
     let any = false;
     for (const row of sec.querySelectorAll('[data-label]')) {
-      const hit = !q || titleHit || matchesQuery(`${row.dataset.label} ${row.dataset.hint ?? ''}`, q);
+      const hit = (!q || titleHit || matchesQuery(`${row.dataset.label} ${row.dataset.hint ?? ''}`, q))
+        && (!changedOnly || row.dataset.changed === 'true');
       row.hidden = !hit;
       if (hit) { any = true; hits++; }
     }
-    const show = !q || titleHit || any;
+    const show = changedOnly ? any : !q || titleHit || any;
     sec.hidden = !show;
-    sec.open = q ? show : (open[sec.dataset.sid] ?? sec.dataset.defaultOpen === 'true');
+    sec.open = searching ? show : (open[sec.dataset.sid] ?? sec.dataset.defaultOpen === 'true');
   }
   for (const card of root.querySelectorAll('.settings-card')) {
-    card.hidden = !!q && !card.querySelector('details[data-sid]:not([hidden])');
+    card.hidden = searching && !card.querySelector('details[data-sid]:not([hidden])');
   }
   return hits;
 }
@@ -72,10 +81,14 @@ export function searchBox(root) {
   const input = el('input', { type: 'search', placeholder: 'Sozlamani qidirish…', spellcheck: false, className: 'settings-search' });
   input.setAttribute('aria-label', 'Sozlamalarni qidirish');
   const count = el('span', { className: 'settings-hits', role: 'status' });
+  const only = el('input', { type: 'checkbox' });
+  const onlyRow = el('label', { className: 'check settings-only' }, only, el('span', { textContent: "Faqat o'zgartirilganlar" }));
+  onlyRow.title = "Faqat standartdan farq qiladigan sozlamalarni ko'rsatish";
   input.oninput = () => {
-    const n = filterSettings(root, input.value);
-    count.textContent = input.value.trim() ? (n ? `${n} ta` : 'Topilmadi') : '';
+    const n = filterSettings(root, input.value, { changedOnly: only.checked });
+    count.textContent = input.value.trim() || only.checked ? (n ? `${n} ta` : 'Topilmadi') : '';
   };
+  only.onchange = () => input.oninput();
   input.addEventListener('keydown', (e) => { if (e.key === 'Escape' && input.value) { input.value = ''; input.oninput(); } });
-  return el('div', { className: 'settings-find' }, input, count);
+  return el('div', { className: 'settings-find' }, input, count, onlyRow);
 }

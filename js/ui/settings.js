@@ -1,5 +1,5 @@
 import {
-  loadSettings, saveSettings, normalizeOrder, exportSettings, importSettings, resetSettings, PAGE_COUNT_LIMITS,
+  loadSettings, saveSettings, normalizeOrder, exportSettings, importSettings, resetSettings, PAGE_COUNT_LIMITS, topChanged, mergeSettings,
 } from '../store/settings.js';
 import { DEFAULTS } from '../core/defaults.js';
 import { toast, confirmDialog } from './dialogs.js';
@@ -8,7 +8,7 @@ import { icon, iconButton } from './icons.js';
 import { puterSignIn, puterSignOut, puterStatus } from '../ai/providers/puter.js';
 import { savePuterConsent } from './puterConsent.js';
 import { mountComicSettings, COMIC_SECTION_INDEX } from './comicSettings.js';
-import { foldable, sectionIndex, searchBox } from './settingsNav.js';
+import { foldable, sectionIndex, searchBox, changedDot } from './settingsNav.js';
 import { hint } from './csControls.js';
 import { downloadBlob } from '../export/export.js';
 
@@ -19,17 +19,20 @@ const field = (label, control) => lab(el('label', { className: 'field' }, el('sp
 const check = (label, box) => lab(el('label', { className: 'check' }, box, el('span', { textContent: label })), label);
 
 let sectionNo = 0;
+let dots = {}; // section id -> its "changed" dot
 // A top-level card whose body folds away (open/closed remembered); id: jump-link target.
 const section = (id, title, ...children) => {
   const h = el('h2', { textContent: title });
   h.dataset.num = String(++sectionNo).padStart(2, '0');
-  const d = foldable(id, [h], el('div', { className: 'fold-body' }, ...children), { className: 'fold', title, defaultOpen: true });
+  dots[id] = changedDot();
+  const d = foldable(id, [h, dots[id]], el('div', { className: 'fold-body' }, ...children), { className: 'fold', title, defaultOpen: true });
   return el('section', { className: 'card settings-card', id: `s-${id}` }, d);
 };
 
 export function render(container) {
   const s = loadSettings();
   sectionNo = 0;
+  dots = {};
   const form = el('form', { className: 'settings' });
   form.addEventListener('submit', (e) => e.preventDefault());
 
@@ -204,6 +207,24 @@ export function render(container) {
     hint(check('Harakatni kamaytirish (animatsiyalarsiz)', motion), "Barcha animatsiya va o'tishlar o'chiriladi"),
     lab(el('div', { className: 'cs-tools' }, exportBtn, importBtn, resetBtn, fileInput), 'Sozlamalarni eksport import standartga qaytarish'));
 
+  // dots on sections and data-changed on rows that differ from the defaults (saved values)
+  const D = mergeSettings({});
+  function markTop() {
+    const cur = loadSettings();
+    const t = topChanged(cur);
+    for (const id of ['server', 'order', 'models', 'general']) dots[id].hidden = !t[id];
+    dots.puter.hidden = cur.puter.enabled === D.puter.enabled;
+    const set = (ctl, on) => { const r = ctl.closest('[data-label]'); if (r) r.dataset.changed = String(on); };
+    set(proxyInput, t.server);
+    for (const li of orderBox.querySelectorAll('[data-label]')) li.dataset.changed = String(t.order);
+    set(puterOn, cur.puter.enabled !== D.puter.enabled);
+    for (const [p, m] of Object.entries(modelInputs)) for (const [k, i] of Object.entries(m)) set(i, cur.models[p][k] !== D.models[p][k]);
+    set(lang, cur.language !== D.language);
+    set(paid, cur.askBeforePaid !== D.askBeforePaid);
+    const pairs = [[theme, 'theme'], [style, 'defaultStyle'], [pages, 'defaultPages'], [confirmDel, 'confirmDelete'], [ideaTab, 'ideaTab'], [motion, 'reduceMotion']];
+    for (const [ctl, k] of pairs) set(ctl, cur.general[k] !== D.general[k]);
+  }
+
   const save = el('button', { type: 'button', className: 'primary', textContent: 'Saqlash' });
   save.onclick = () => {
     const cur = loadSettings();
@@ -226,6 +247,7 @@ export function render(container) {
       applyMotionSetting(loadSettings().general.reduceMotion);
       applyTheme(loadSettings().general.theme);
       pages.value = loadSettings().general.defaultPages;
+      markTop();
       toast('Sozlamalar saqlandi', 'ok');
     } catch { toast('Saqlab bo\'lmadi', 'error'); }
   };
@@ -243,4 +265,7 @@ export function render(container) {
     subline(`> kalitlar faqat shu brauzerda // ${order.length} provayder`), head, form);
   root.dataset.scn = '06';
   container.replaceChildren(root);
+  markTop();
+  theme.addEventListener('change', markTop);
+  puterOn.addEventListener('change', markTop);
 }
