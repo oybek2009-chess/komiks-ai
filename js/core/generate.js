@@ -1,6 +1,9 @@
 import { createChain } from '../ai/chain.js';
 import { PROVIDERS } from '../ai/providers/index.js';
-import { buildScriptPrompt, buildSplitPrompt, parsePanels, buildImagePrompt, buildCharacterSheetPrompt } from '../ai/prompts.js';
+import {
+  buildScriptPrompt, buildSplitPrompt, parsePanels, buildImagePrompt, buildCharacterSheetPrompt,
+  buildVisualDescriptionPrompt, parseVisualDescription, needsVisual,
+} from '../ai/prompts.js';
 import { panelRects } from './layout.js';
 import { uid } from './project.js';
 import { DEFAULTS } from './defaults.js';
@@ -68,6 +71,7 @@ export async function generateComic(project, opts = {}) {
       if (project.reviewBeforeImages && mode === 'all') return { project, failed: 0 };
     }
 
+    await translateCharacters();
     if (!targetedOnly) await makeSheets();
 
     const targets = [];
@@ -121,6 +125,25 @@ export async function generateComic(project, opts = {}) {
       }
     }
     return { project, failed };
+  }
+
+  // English visual descriptions for image prompts: one text call per character whose visual
+  // is missing or stale. A failure keeps the raw description and never blocks generation.
+  async function translateCharacters() {
+    let changed = false;
+    for (const c of project.characters ?? []) {
+      if (!needsVisual(c)) continue;
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      try {
+        const source = c.description;
+        const { value } = await chain.run('text', (p) => p.generateText(buildVisualDescriptionPrompt(c), { settings, signal }));
+        const visual = parseVisualDescription(value);
+        if (visual) { c.visual = visual; c.visualSource = source; changed = true; }
+      } catch (e) {
+        if (isAbort(e) || signal?.aborted) throw e;
+      }
+    }
+    if (changed) await saveProject(project);
   }
 
   async function makeSheets() {

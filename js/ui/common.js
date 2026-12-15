@@ -26,14 +26,21 @@ export async function projectScreen(container, ctx, title, build, variant = '') 
   }
   let chain = Promise.resolve();
   let disposed = false;
+  const persisted = new Set(); // fn(startedAt) after each successful autosave write
   const persist = () => {
     if (disposed) return chain; // never write the stale whole object after leaving the screen
-    chain = chain.then(() => saveProject(project)).catch(() => toast('Saqlab bo\'lmadi', 'error'));
+    chain = chain.then(async () => {
+      const startedAt = performance.now();
+      await saveProject(project);
+      for (const fn of persisted) fn(startedAt);
+    }).catch(() => toast('Saqlab bo\'lmadi', 'error'));
     return chain;
   };
   const save = debounce(persist, 500);
   save.isDisposed = () => disposed;
   save.now = () => { save.cancel(); return persist(); };
+  // Edits made before startedAt (performance.now()) are on disk once fn runs.
+  save.onPersisted = (fn) => { persisted.add(fn); return () => persisted.delete(fn); };
   const root = el('section', { className: `screen${variant ? ` screen-${variant}` : ''}` }, screenTitle(title));
   container.replaceChildren(root);
   await build(root, project, save);

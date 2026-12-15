@@ -170,3 +170,8 @@ button.big { padding: 14px 26px; font-size: .95rem; }
   .settings-card { padding: 16px; }
   .style-chip { padding: 12px 16px; }
 }
+
+/* character card: save state */
+.seed { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.unsaved { color: var(--accent); font: 700 .7rem/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
+button.save-btn.is-saved::after { content: none; }

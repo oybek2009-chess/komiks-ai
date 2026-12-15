@@ -1,17 +1,19 @@
 import { uid } from '../core/project.js';
-import { buildCharacterSheetPrompt } from '../ai/prompts.js';
+import { buildCharacterSheetPrompt, buildVisualDescriptionPrompt, parseVisualDescription, needsVisual } from '../ai/prompts.js';
 import { saveImage, imageURL, updateProject } from '../store/db.js';
-import { validateImageFile, setCharacterImage, ensureSeeds } from '../core/uihelpers.js';
+import { validateImageFile, setCharacterImage, ensureSeeds, upsertCharacter } from '../core/uihelpers.js';
 import { runAi } from './aiRun.js';
 import { toast } from './dialogs.js';
 import { el, field, projectScreen } from './common.js';
 import { icon, iconButton } from './icons.js';
 
 const SHEET_RECT = { x: 0, y: 0, w: 1024, h: 1024 };
+const isAbort = (e) => e?.name === 'AbortError';
 
 export function render(container, ctx) {
   return projectScreen(container, ctx, 'Personajlar', (root, project, save) => {
     const grid = el('div', { className: 'masonry' });
+    let unsubs = [];
 
     async function setImage(c, blob, thumb) {
       const imageId = await saveImage(blob, c.refImageId ?? undefined);
@@ -19,6 +21,7 @@ export function render(container, ctx) {
       await updateProject(project.id, (p) => setCharacterImage(p, c.id, imageId));
       if (save.isDisposed()) return;
       c.refImageId = imageId;
+      save(); // a whole-project autosave already in flight must not leave the old image id last
       await showThumb(c, thumb);
     }
     const noImage = () => el('div', { className: 'portrait-empty' }, el('span', { textContent: "Rasm yo'q" }));
@@ -30,11 +33,38 @@ export function render(container, ctx) {
       else thumb.append(noImage());
     }
 
+    // English visual description for the image model, cached on the character (see prompts.js).
+    async function ensureVisual(c, settings, chain) {
+      if (!needsVisual(c)) return;
+      const source = c.description;
+      try {
+        const { value } = await chain.run('text', (p) => p.generateText(buildVisualDescriptionPrompt(c), { settings }));
+        const visual = parseVisualDescription(value);
+        if (!visual) return;
+        await updateProject(project.id, (p) => {
+          const x = (p.characters ?? []).find((y) => y.id === c.id);
+          if (!x) return false;
+          x.visual = visual; x.visualSource = source;
+          return true;
+        });
+        if (save.isDisposed()) return;
+        c.visual = visual; c.visualSource = source;
+        save();
+      } catch (e) {
+        if (isAbort(e)) throw e; // otherwise draw from the raw description
+      }
+    }
+
     function card(c) {
       const name = el('input', { type: 'text', value: c.name, placeholder: 'Ismi' });
       const desc = el('textarea', { rows: 4, value: c.description ?? '', placeholder: "Tashqi ko'rinishi, kiyimi, xarakteri..." });
-      name.oninput = () => { c.name = name.value; save(); };
-      desc.oninput = () => { c.description = desc.value; save(); };
+      const marker = el('span', { className: 'unsaved', textContent: '• saqlanmagan', hidden: true });
+      let editedAt = -1;
+      const edited = () => { editedAt = performance.now(); marker.hidden = false; save(); };
+      const clean = (since) => { if (editedAt < since) marker.hidden = true; };
+      unsubs.push(save.onPersisted(clean));
+      name.oninput = () => { c.name = name.value; edited(); };
+      desc.oninput = () => { c.description = desc.value; edited(); };
       const thumb = el('div', { className: 'portrait' });
       showThumb(c, thumb);
 
@@ -50,10 +80,27 @@ export function render(container, ctx) {
       const gen = el('button', { className: 'primary', textContent: 'Rasm yaratish' });
       gen.onclick = async () => {
         await runAi(gen, 'Chizilmoqda...', async (settings, chain) => {
+          await ensureVisual(c, settings, chain);
           const { value } = await chain.run('image', (p) => p.generateImage(
             buildCharacterSheetPrompt(c, project.style), { settings, refs: [], rect: SHEET_RECT, seed: c.seed }));
           await setImage(c, value, thumb);
         });
+      };
+      const keep = el('button', { type: 'button', className: 'primary save-btn', textContent: 'Saqlash' });
+      let resetTimer = null;
+      keep.onclick = async () => {
+        const since = performance.now();
+        try {
+          const stored = await updateProject(project.id, (p) => upsertCharacter(p, c));
+          if (!stored) throw new Error('missing');
+          if (save.isDisposed()) return;
+          clean(since);
+          toast('Personaj saqlandi', 'ok');
+          keep.textContent = 'Saqlandi ✓';
+          keep.classList.add('is-saved');
+          clearTimeout(resetTimer);
+          resetTimer = setTimeout(() => { keep.textContent = 'Saqlash'; keep.classList.remove('is-saved'); }, 1600);
+        } catch { toast('Saqlab bo\'lmadi', 'error'); }
       };
       const del = iconButton('trash', "O'chirish", { className: 'danger', onclick: () => {
         project.characters = project.characters.filter((x) => x.id !== c.id);
@@ -61,17 +108,20 @@ export function render(container, ctx) {
       } });
       return el('article', { className: 'card char-card' },
         thumb, field('Ismi', name), field('Tavsif', desc),
-        el('p', { className: 'muted seed', textContent: `Seed: ${c.seed}` }),
-        el('div', { className: 'row card-actions' }, gen, upload, el('span', { className: 'spacer' }), del), file);
+        el('p', { className: 'muted seed' }, `Seed: ${c.seed}`, marker),
+        el('div', { className: 'row card-actions' }, gen, keep, upload, el('span', { className: 'spacer' }), del), file);
     }
 
-    const add = el('button', { type: 'button', className: 'add-card', onclick: () => {
+    const add = el('button', { type: 'button', className: 'add-card', onclick: async () => {
       project.characters.push({ id: uid(), name: '', description: '', refImageId: null, seed: 1 + Math.floor(Math.random() * 999999) });
-      save.now(); draw();
+      draw();
       [...grid.querySelectorAll('.char-card input[type=text]')].at(-1)?.focus();
+      await save.now();
     } }, el('span', { className: 'plus' }, icon('plus', 24)), el('span', { textContent: "Personaj qo'shish" }));
 
     function draw() {
+      for (const off of unsubs) off();
+      unsubs = [];
       grid.replaceChildren(add, ...project.characters.map(card));
       if (!project.characters.length) grid.append(el('p', { className: 'muted', textContent: "Hali personaj yo'q." }));
     }

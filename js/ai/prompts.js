@@ -111,13 +111,40 @@ export function buildImagePrompt(panel, project) {
   if (loc) parts.push(`Location: ${loc.name}${loc.description ? ' - ' + loc.description : ''}.`);
   for (const id of panel.characterIds ?? []) {
     const c = (project.characters ?? []).find((x) => x.id === id);
-    if (c) parts.push(`Character ${c.name}: ${c.description ?? ''}.`);
+    if (c) parts.push(`Character ${c.name}: ${characterLook(c)}.`);
   }
   parts.push(`Keep characters visually consistent. ${NO_WRITING}`);
   return parts.join(' ');
 }
 
+// One person only: "sheet"/"turnaround" wording made FLUX draw several different people.
 export function buildCharacterSheetPrompt(character, style) {
-  return `${WORDLESS} Character reference sheet, full body, neutral pose, plain background. Style: ${style}. `
-    + `Character ${character.name}: ${character.description ?? ''}. ${NO_WRITING}`;
+  return `${WORDLESS} Single character portrait of one person only, full body, front view, standing, centered, plain white background. Style: ${style}. `
+    + `Character ${character.name}: ${characterLook(character)}. ${NO_WRITING}`;
+}
+
+// Image models ignore Uzbek/Russian, so character descriptions are rewritten into English
+// once (cached on the character as visual + visualSource) and reused by every image prompt.
+const VISUAL_MAX = 400;
+
+export function buildVisualDescriptionPrompt(character) {
+  return 'Rewrite as a concise English visual description of ONE person for an image generator '
+    + '(appearance, clothing, accessories, build, hair). Output only the description.\n\n'
+    + `Name: ${character.name ?? ''}\nDescription: ${character.description ?? ''}`;
+}
+
+export function parseVisualDescription(text) {
+  return String(text ?? '').trim().slice(0, VISUAL_MAX).trim();
+}
+
+// True when there is a description and no visual made from that exact description.
+export function needsVisual(character) {
+  const desc = character.description ?? '';
+  return !!desc.trim() && !(character.visual && character.visualSource === desc);
+}
+
+// What image prompts show for a character: the fresh English visual, else the raw description.
+export function characterLook(character) {
+  const desc = character.description ?? '';
+  return character.visual && character.visualSource === desc ? character.visual : desc;
 }

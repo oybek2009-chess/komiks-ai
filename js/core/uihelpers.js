@@ -69,3 +69,14 @@ export function projectInitial(name) {
   const first = Array.from(String(name ?? '').trim())[0];
   return first ? first.toUpperCase() : 'K';
 }
+
+// Explicit "Saqlash" of one character (used inside db.updateProject): updates the stored
+// character in place or appends a copy. A stored image is never cleared by a stale null.
+export function upsertCharacter(project, character) {
+  project.characters ??= [];
+  const i = project.characters.findIndex((x) => x.id === character.id);
+  if (i < 0) { project.characters.push({ ...character }); return true; }
+  const prev = project.characters[i];
+  project.characters[i] = { ...prev, ...character, refImageId: character.refImageId ?? prev.refImageId ?? null };
+  return true;
+}
