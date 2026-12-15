@@ -139,3 +139,61 @@ test('quality maps to the long side of generated images; sfx size scale; pdf for
   const sq = pdfFormat('square');
   assert.equal(sq.format[0], sq.format[1]);
 });
+
+test('new fields: defaults match today and the whole default object is stable', async () => {
+  const c = normalizeComicSettings({});
+  assert.deepEqual(c.bubble, { font: 'comic', fontScale: 'M', fill: '#ffffff', ink: '#1d1d28', radius: 100 });
+  assert.deepEqual(c.caption, { fill: '#fbf3dc', ink: '#1d1d28', position: 'top' });
+  assert.equal(c.panel.radius, 0);
+  assert.equal(c.sfx.rotate, true);
+  assert.equal(c.sfx.palette, 'classic');
+  assert.equal(c.gen.review, false);
+  assert.equal(c.gen.retries, 0);
+  const { comicLook } = await import('../js/core/comicsettings.js');
+  const { DEFAULT_LOOK } = await import('../js/export/render.js');
+  assert.deepEqual(comicLook(c), DEFAULT_LOOK); // defaults draw the original page
+});
+
+test('new fields: ranges clamp and bad enums/colours/booleans fall back to defaults', () => {
+  const c = normalizeComicSettings({
+    bubble: { font: 'gothic', fontScale: 'XL', fill: 'white', ink: '#12345', radius: 500 },
+    caption: { fill: 5, ink: null, position: 'middle' },
+    panel: { radius: 99 },
+    sfx: { rotate: 'yes', palette: 'neon' },
+    gen: { review: 1, retries: 9 },
+  });
+  assert.deepEqual(c.bubble, COMIC_DEFAULTS.bubble);
+  assert.deepEqual(c.caption, COMIC_DEFAULTS.caption);
+  assert.equal(c.panel.radius, 40);
+  assert.equal(c.sfx.rotate, true);
+  assert.equal(c.sfx.palette, 'classic');
+  assert.equal(c.gen.review, false);
+  assert.equal(c.gen.retries, 3);
+  const low = normalizeComicSettings({ bubble: { radius: -4 }, panel: { radius: -1 }, gen: { retries: -2 } });
+  assert.equal(low.bubble.radius, 0);
+  assert.equal(low.panel.radius, 0);
+  assert.equal(low.gen.retries, 0);
+  const ok = normalizeComicSettings({ bubble: { font: 'hand', fontScale: 'L', fill: '#FF0000', ink: '#00ff00', radius: 30 }, caption: { position: 'bottom' }, sfx: { rotate: false, palette: 'fire' }, gen: { review: true, retries: 2 } });
+  assert.deepEqual(ok.bubble, { font: 'hand', fontScale: 'L', fill: '#ff0000', ink: '#00ff00', radius: 30 });
+  assert.equal(ok.caption.position, 'bottom');
+  assert.equal(ok.sfx.rotate, false);
+  assert.equal(ok.gen.review, true);
+});
+
+test('comicLook carries the new drawing fields', async () => {
+  const { comicLook, genRetries } = await import('../js/core/comicsettings.js');
+  const look = comicLook({
+    bubble: { font: 'serif', fontScale: 'L', fill: '#ff0000', ink: '#0000ff', radius: 50 },
+    caption: { fill: '#00ff00', ink: '#111111', position: 'bottom' },
+    panel: { radius: 20 }, sfx: { rotate: false, palette: 'cool' }, gen: { retries: 2 },
+  });
+  assert.equal(look.panelRadius, 20);
+  assert.equal(look.sfxRotate, false);
+  assert.equal(look.sfxPalette, 'cool');
+  assert.deepEqual(look.bubble, {
+    fontFamily: 'Georgia, serif', fontScale: 1.2, fill: '#ff0000', ink: '#0000ff', radius: 50,
+    captionFill: '#00ff00', captionInk: '#111111', captionPos: 'bottom',
+  });
+  assert.equal(genRetries({ gen: { retries: 2 } }), 2);
+  assert.equal(genRetries(undefined), 0);
+});

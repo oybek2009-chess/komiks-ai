@@ -4,7 +4,7 @@
 // box, kept inside the page and the panel plus a small overflow, and moved off bubbles and off
 // the panel toolbar. Every function here is pure; measure(text, px, font) -> width.
 import { PAGE, interiorAnchor } from './layout.js';
-import { bubbleShape, bubbleFont, clampSfx, MIN_BUBBLE_FONT } from './comicmath.js';
+import { bubbleShape, bubbleFont, clampSfx, fitMax, MIN_BUBBLE_FONT } from './comicmath.js';
 import { fitText } from './bubbles.js';
 
 export const BUBBLE_MARGIN = 20; // bubbles keep this far inside the polygon's inner rectangle edge
@@ -93,20 +93,20 @@ const round = (v) => Math.round(v * 1e4) / 1e4;
 const roundBox = (f) => ({ x: round(f.x), y: round(f.y), w: round(f.w), h: round(f.h) });
 
 // True when the line's text fits its bubble of w x h page px at its minimum font or larger.
-function textFits(d, w, h, measure, upper) {
-  const { text } = bubbleShape(d.kind, w, h, d.tail ? { tail: d.tail } : {});
-  const font = bubbleFont(d.kind);
+function textFits(d, w, h, measure, upper, style) {
+  const { text } = bubbleShape(d.kind, w, h, { ...(d.tail ? { tail: d.tail } : {}), style });
+  const font = bubbleFont(d.kind, style);
   const raw = String(d.text ?? '');
-  return !fitText(upper ? raw.toUpperCase() : raw, { w: text.w, h: text.h }, (t, px) => measure(t, px, font), { min: lineMinFont(d) }).overflow;
+  return !fitText(upper ? raw.toUpperCase() : raw, { w: text.w, h: text.h }, (t, px) => measure(t, px, font), { max: fitMax(style), min: lineMinFont(d) }).overflow;
 }
 
 // One dialogue line's box (fractions of the slot box), grown until its text fits at the minimum
 // font (as far as the region allows) and clamped inside the region.
-export function fitBubbleBox(d, box, region, measure, { upper = false } = {}) {
+export function fitBubbleBox(d, box, region, measure, { upper = false, style } = {}) {
   let r = toPage(d, box);
   // grow wider faster than taller (fewer, longer lines keep a small panel open), keeping a
   // bubble's shape: a one-line sliver of a balloon reads badly
-  for (let i = 0; i < 40 && !textFits(d, r.w, r.h, measure, upper); i++) {
+  for (let i = 0; i < 40 && !textFits(d, r.w, r.h, measure, upper, style); i++) {
     const w = Math.min(region.w, r.w * 1.08);
     const h = Math.min(region.h, r.h * (w > r.w ? 1.04 : 1.08));
     if (w === r.w && h === r.h) break;
@@ -167,14 +167,19 @@ export function toolbarZone(slot) {
 
 // Fitted overlays for every panel of a page (no input is changed):
 // [{ dialogue: [{...line, x, y, w, h}], sfx: [...] }] in slot-box fractions.
-export function fitPageOverlays(panels, slots, measure, { upper = false } = {}) {
+// Caption position "bottom": a caption sitting in the upper half of its panel moves to the
+// mirrored spot (idempotent: one already in the lower half stays).
+const toBottom = (d) => (d.kind === 'caption' && d.y + d.h / 2 < 0.5 ? { ...d, y: 1 - d.y - d.h } : d);
+
+export function fitPageOverlays(panels, slots, measure, { upper = false, style } = {}) {
+  const bottom = style?.captionPos === 'bottom';
   const regions = overlayRegions(slots);
   return panels.map((panel, i) => {
     const slot = slots[i];
     if (!slot) return { dialogue: panel.dialogue ?? [], sfx: panel.sfx ?? [] };
     const box = slot.box;
     const region = regions[i];
-    const lines = panel.dialogue ?? [];
+    const lines = bottom ? (panel.dialogue ?? []).map(toBottom) : (panel.dialogue ?? []);
     // A crowded small panel steps its minimum font down (never below CROWDED_MIN_FONT) until
     // its lines fit side by side; the size used is kept on each line (minPx) for both renderers.
     const start = Math.min(MIN_BUBBLE_FONT, ...lines.map(lineMinFont));
@@ -185,7 +190,7 @@ export function fitPageOverlays(panels, slots, measure, { upper = false } = {}) 
       let crowded = false;
       dialogue = lines.map((d0) => {
         const d = px < MIN_BUBBLE_FONT ? { ...d0, minPx: px } : withoutMin(d0);
-        const f = fitBubbleBox(d, box, region, measure, { upper });
+        const f = fitBubbleBox(d, box, region, measure, { upper, style });
         // a linked bubble overlaps its partner on purpose; everything else gets its own space
         const others = d.link ? placed.slice(0, -1) : placed;
         const r = separate(toPage(f, box), others, region);

@@ -169,3 +169,17 @@ test('fitPageOverlays is stable: fitting the fitted page changes nothing (screen
     assert.deepEqual(twice, once, v.id);
   }
 });
+
+test('caption position bottom moves an upper-half caption to the lower half (idempotent); top leaves it', async () => {
+  const { pageSlots } = await import('../js/core/layout.js');
+  const slots = pageSlots(1);
+  const cap = { kind: 'caption', text: 'Kecha', x: 0.05, y: 0.05, w: 0.5, h: 0.12 };
+  const m = (t, px) => t.length * px * 0.5;
+  const panels = [{ dialogue: [cap], sfx: [] }];
+  const top = fitPageOverlays(panels, slots, m)[0].dialogue[0];
+  const bottom = fitPageOverlays(panels, slots, m, { style: { captionPos: 'bottom' } })[0].dialogue[0];
+  assert.ok(top.y < 0.3);
+  assert.ok(bottom.y > 0.6);
+  const again = fitPageOverlays([{ dialogue: [bottom], sfx: [] }], slots, m, { style: { captionPos: 'bottom' } })[0].dialogue[0];
+  assert.equal(again.y, bottom.y);
+});

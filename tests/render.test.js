@@ -121,3 +121,68 @@ test('comic settings: border width/colour, page colour and SFX off reach the can
   drawPage(none, { template: 4, panels: [panel()] }, { bitmaps: new Map(), measure, look: { ...look, border: 0 } });
   assert.ok(!names(none).includes('strokeRect'));
 });
+
+// ---- "Komiks ko'rinishi" part 2: corners, SFX, bubble and caption looks ----
+test('panel radius: rect panels clip and stroke a rounded path; 0 keeps rect/strokeRect', async () => {
+  const { comicLook, normalizeComicSettings } = await import('../js/core/comicsettings.js');
+  const four = () => ({ template: 4, panels: [panel(), panel(), panel(), panel()] });
+  const ctx = mockCtx();
+  drawPage(ctx, four(), { bitmaps: new Map(), measure, look: comicLook(normalizeComicSettings({ panel: { radius: 24 } })) });
+  const rr = ctx.calls.filter((c) => c[0] === 'roundRect' && c[5] === 24);
+  assert.equal(rr.length, 8); // clip + border for each of 4 panels
+  assert.equal(names(ctx).filter((x) => x === 'strokeRect').length, 0);
+  const poly = mockCtx();
+  drawPage(poly, { template: 'd4a', panels: [panel(), panel(), panel(), panel()] }, { bitmaps: new Map(), measure, look: comicLook(normalizeComicSettings({ panel: { radius: 24 } })) });
+  assert.equal(poly.calls.filter((c) => c[0] === 'roundRect').length, 0); // polygon panels stay sharp
+});
+
+const sfxPanel = () => panel({ sfx: [{ text: 'BAM', x: 0.3, y: 0.3, w: 0.4, h: 0.3, rot: -8 }] });
+test('sfx rotate:false draws level; palette recolours the word', async () => {
+  const { comicLook, normalizeComicSettings } = await import('../js/core/comicsettings.js');
+  const page1 = { template: 1, panels: [sfxPanel()] };
+  const on = mockCtx();
+  drawPage(on, page1, { bitmaps: new Map(), measure, look: comicLook(normalizeComicSettings({})) });
+  assert.ok(on.calls.some((c) => c[0] === 'rotate' && c[1] !== 0));
+  const off = mockCtx();
+  drawPage(off, page1, { bitmaps: new Map(), measure, look: comicLook(normalizeComicSettings({ sfx: { rotate: false, palette: 'mono' } })) });
+  const rots = off.calls.filter((c) => c[0] === 'rotate');
+  assert.ok(rots.length > 0 && rots.every((c) => c[1] === 0));
+  assert.ok(off.calls.some((c) => c[0] === 'set:strokeStyle' && c[1] === '#000000'));
+  assert.ok(off.calls.some((c) => c[0] === 'set:fillStyle' && c[1] === '#ffffff'));
+});
+
+test('bubble fill, ink, caption colours and lettering font reach the canvas; radius reshapes the speech bubble', async () => {
+  const { comicLook, normalizeComicSettings } = await import('../js/core/comicsettings.js');
+  const talk = { kind: 'speech', text: 'Salom', x: 0.1, y: 0.4, w: 0.5, h: 0.3 };
+  const cap = { kind: 'caption', text: 'Kecha', x: 0.1, y: 0.05, w: 0.5, h: 0.15 };
+  const pg = { template: 1, panels: [panel({ dialogue: [talk, cap] })] };
+  const look = comicLook(normalizeComicSettings({
+    bubble: { font: 'serif', fill: '#ff0000', ink: '#0000ff', radius: 0 }, caption: { fill: '#00ff00', ink: '#333333' },
+  }));
+  const ctx = mockCtx();
+  drawPage(ctx, pg, { bitmaps: new Map(), measure, look });
+  const sets = (k, v) => ctx.calls.some((c) => c[0] === `set:${k}` && c[1] === v);
+  assert.ok(sets('fillStyle', '#ff0000'));
+  assert.ok(sets('strokeStyle', '#0000ff'));
+  assert.ok(sets('fillStyle', '#00ff00'));
+  assert.ok(sets('fillStyle', '#333333'));
+  assert.ok(ctx.calls.some((c) => c[0] === 'set:font' && /Georgia/.test(c[1])));
+  // radius 0 turns the rounded speech body into a plain rect (roundRect r = 0 -> ctx.rect)
+  assert.ok(!ctx.calls.some((c) => c[0] === 'roundRect' && c[5] > 0 && c[3] < 400));
+});
+
+test('bubbleLayout: font scale changes the start size, radius scales the corner, ink/fill follow', async () => {
+  const { bubbleLayout } = await import('../js/core/comicmath.js');
+  const d = { kind: 'speech', text: 'Hi', x: 0, y: 0, w: 0.6, h: 0.4 };
+  const base = bubbleLayout(d, 800, 800, measure);
+  const big = bubbleLayout(d, 800, 800, measure, { style: { fontScale: 1.2 } });
+  const small = bubbleLayout(d, 800, 800, measure, { style: { fontScale: 0.85 } });
+  assert.equal(base.fontPx, 32);
+  assert.equal(big.fontPx, 38);
+  assert.equal(small.fontPx, 27);
+  const r = (l) => l.shapes.find((s) => s.type === 'rect').r;
+  assert.equal(r(bubbleLayout(d, 800, 800, measure, { style: { radius: 50 } })), r(base) / 2);
+  const red = bubbleLayout(d, 800, 800, measure, { style: { fill: '#ff0000', ink: '#00f' } });
+  assert.ok(red.shapes.every((s) => s.fill === '#ff0000'));
+  assert.equal(red.ink, '#00f');
+});

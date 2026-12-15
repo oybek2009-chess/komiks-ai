@@ -103,7 +103,7 @@ export async function render(container, ctx) {
   async function createFull() {
     const text = idea.value.trim();
     if (!text) { toast("Avval g'oyani yozing", 'error'); idea.focus(); return; }
-    const project = createProject(nameFromIdea(text));
+    const project = createProject(nameFromIdea(text), { review: loadSettings().comic.gen.review });
     project.idea = text;
     project.panelCountTarget = clampPanelCount(count.value);
     project.defaultTemplate = template;
@@ -116,7 +116,7 @@ export async function render(container, ctx) {
 
   // Advanced path: an empty project, script written by hand on the Script screen.
   async function createBlank() {
-    const project = createProject('Yangi komiks');
+    const project = createProject('Yangi komiks', { review: loadSettings().comic.gen.review });
     await saveProject(project);
     ctx.navigate('script', project.id);
   }

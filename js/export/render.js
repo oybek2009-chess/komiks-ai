@@ -1,6 +1,6 @@
 import { PAGE, pageSlots, pageBackground } from '../core/layout.js';
 import {
-  FONT_FAMILY, BUBBLE_FONT_WEIGHT, INK, STROKE, coverRect, bubbleLayout, connectorLayout, linkedPairs,
+  FONT_FAMILY, BUBBLE_FONT_WEIGHT, INK, STROKE, DEFAULT_BUBBLE_STYLE, coverRect, bubbleLayout, connectorLayout, linkedPairs,
   sfxLayout, normalizeSfxList,
 } from '../core/comicmath.js';
 import { fitPageOverlays } from '../core/panelfit.js';
@@ -11,7 +11,10 @@ export const INSET_OUTLINE = 12; // dark outline under a 6px white ring (3px whi
 export const INSET_RING = 6;
 // Drawing options from "Komiks ko'rinishi" (comicsettings.js comicLook); these defaults draw the
 // original page exactly.
-export const DEFAULT_LOOK = Object.freeze({ bg: '#ffffff', border: BORDER, borderColor: INK, sfx: true, sfxScale: 1 });
+export const DEFAULT_LOOK = Object.freeze({
+  bg: '#ffffff', border: BORDER, borderColor: INK, panelRadius: 0, sfx: true, sfxScale: 1, sfxRotate: true, sfxPalette: 'classic',
+  bubble: DEFAULT_BUBBLE_STYLE,
+});
 
 let measureCtx = null;
 
@@ -51,14 +54,14 @@ export function drawBubble(ctx, b) {
   ctx.rect(0, 0, b.w, b.h);
   ctx.clip();
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = INK;
+  ctx.strokeStyle = b.ink ?? INK;
   for (const s of b.shapes) {
     pathShape(ctx, s);
     ctx.fillStyle = s.fill;
     ctx.fill();
     if (s.stroke) { ctx.lineWidth = s.lw ?? STROKE; ctx.stroke(); }
   }
-  ctx.fillStyle = INK;
+  ctx.fillStyle = b.ink ?? INK;
   ctx.font = `${b.fontStyle === 'italic' ? 'italic ' : ''}${b.fontWeight ?? BUBBLE_FONT_WEIGHT} ${b.fontPx}px ${b.fontFamily ?? FONT_FAMILY}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -66,13 +69,13 @@ export function drawBubble(ctx, b) {
   ctx.restore();
 }
 
-export function drawConnector(ctx, c) {
+export function drawConnector(ctx, c, style = DEFAULT_BUBBLE_STYLE) {
   polyPath(ctx, c.points);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = style.fill;
   ctx.fill();
   ctx.lineWidth = STROKE;
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = INK;
+  ctx.strokeStyle = style.ink;
   ctx.stroke();
 }
 
@@ -95,9 +98,9 @@ export function drawSfx(ctx, l, scale = 1) {
 }
 
 // Connectors and bubbles of a panel, in panel pixels (ctx already translated to the box).
-function drawDialogue(ctx, panel, box, measure, upper) {
-  for (const [a, b] of linkedPairs(panel.dialogue)) drawConnector(ctx, connectorLayout(a, b, box.w, box.h));
-  for (const d of panel.dialogue ?? []) drawBubble(ctx, bubbleLayout(d, box.w, box.h, measure, { upper }));
+function drawDialogue(ctx, panel, box, measure, upper, style) {
+  for (const [a, b] of linkedPairs(panel.dialogue)) drawConnector(ctx, connectorLayout(a, b, box.w, box.h), style);
+  for (const d of panel.dialogue ?? []) drawBubble(ctx, bubbleLayout(d, box.w, box.h, measure, { upper, style }));
 }
 
 function drawSfxList(ctx, panel, box, measure, look) {
@@ -105,7 +108,7 @@ function drawSfxList(ctx, panel, box, measure, look) {
   if (!list.length) return;
   ctx.save();
   ctx.translate(box.x, box.y);
-  for (const s of list) drawSfx(ctx, sfxLayout(s, box.w, box.h, measure), look.sfxScale);
+  for (const s of list) drawSfx(ctx, sfxLayout(s, box.w, box.h, measure, { rotate: look.sfxRotate, palette: look.sfxPalette }), look.sfxScale);
   ctx.restore();
 }
 
@@ -129,7 +132,7 @@ export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText
   const slots = pageSlots(page.template);
   const order = slots.map((s, i) => i).filter((i) => i < page.panels.length).sort((a, b) => slots[a].z - slots[b].z);
   // lettering fitted to each panel's polygon exactly like the comic screen (panelfit.js)
-  const fitted = fitPageOverlays(page.panels.slice(0, slots.length), slots, measure, { upper });
+  const fitted = fitPageOverlays(page.panels.slice(0, slots.length), slots, measure, { upper, style: look.bubble });
   for (const i of order) {
     const panel = { ...page.panels[i], ...fitted[i] };
     const s = slots[i];
@@ -137,18 +140,24 @@ export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText
     const bmp = panel.imageId ? bitmaps.get(panel.imageId) ?? null : null;
     if (s.rect) {
       // Legacy rect panels: unchanged drawing order (bubbles inside the clip, border on top).
+      // A corner radius (KADR setting) rounds the clip and the border; 0 keeps the plain rect.
+      const round = look.panelRadius > 0 && ctx.roundRect;
       ctx.save();
       ctx.beginPath();
-      ctx.rect(r.x, r.y, r.w, r.h);
+      if (round) ctx.roundRect(r.x, r.y, r.w, r.h, look.panelRadius); else ctx.rect(r.x, r.y, r.w, r.h);
       ctx.clip();
       drawImage(ctx, bmp, r);
       ctx.translate(r.x, r.y);
-      drawDialogue(ctx, panel, r, measure, upper);
+      drawDialogue(ctx, panel, r, measure, upper, look.bubble);
       ctx.restore();
       if (look.border > 0) {
         ctx.lineWidth = look.border;
         ctx.strokeStyle = look.borderColor;
-        ctx.strokeRect(r.x, r.y, r.w, r.h);
+        if (round) {
+          ctx.beginPath();
+          ctx.roundRect(r.x, r.y, r.w, r.h, look.panelRadius);
+          ctx.stroke();
+        } else ctx.strokeRect(r.x, r.y, r.w, r.h);
       }
       drawSfxList(ctx, panel, r, measure, look);
       continue;
@@ -178,7 +187,7 @@ export function drawPage(ctx, page, { bitmaps = new Map(), measure = measureText
     }
     ctx.save();
     ctx.translate(r.x, r.y);
-    drawDialogue(ctx, panel, r, measure, upper);
+    drawDialogue(ctx, panel, r, measure, upper, look.bubble);
     ctx.restore();
     drawSfxList(ctx, panel, r, measure, look);
   }

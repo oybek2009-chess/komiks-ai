@@ -12,7 +12,8 @@ export function uid() {
   return globalThis.crypto?.randomUUID?.() ?? `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export function createProject(name) {
+// review: the "Komiks ko'rinishi" default for the per-panel review step (settings.comic.gen.review).
+export function createProject(name, { review = false } = {}) {
   const now = Date.now();
   return {
     id: uid(),
@@ -27,7 +28,7 @@ export function createProject(name) {
     characters: [],
     defaultTemplate: 'dyn', // DINAMIK: dynamic layouts chosen per page
     panelCountTarget: 8,
-    reviewBeforeImages: false,
+    reviewBeforeImages: review === true,
     pages: [{ id: uid(), template: 4, panels: [] }],
   };
 }

@@ -301,3 +301,31 @@ test('one blocked panel is marked error and the run continues', async () => {
   assert.ok(ps[1].error);
   assert.deepEqual(ps.map((p) => p.provider ?? null), ['gemini', null, 'gemini', 'gemini', 'gemini']);
 });
+
+// A refused prompt ('blocked') never exhausts a provider, so retries can try the same panel again.
+const flaky = (failures) => {
+  let n = 0;
+  return fake('pollinations', { imageFn: () => { if (n++ < failures) throw err('pollinations', 'blocked'); return new Blob(['ok'], { type: 'image/png' }); } });
+};
+
+test('comic.gen.retries: a failed panel image is retried that many times; default 0 retries nothing', async () => {
+  const none = env({ providers: [flaky(1)] });
+  const r0 = await generateComic(none.project, none.opts);
+  assert.equal(r0.failed, 1); // today's behaviour: the first call failed, the panel is an error
+  assert.equal(none.providers[0].calls.length, none.project.pages.flatMap((p) => p.panels).length);
+
+  const two = env({ providers: [flaky(2)], opts: { settings: { order: ['pollinations'], keys: {}, comic: { gen: { retries: 2 } } } } });
+  const r2 = await generateComic(two.project, two.opts);
+  assert.equal(r2.failed, 0);
+  assert.equal(two.project.pages.flatMap((p) => p.panels)[0].status, 'done');
+
+  const one = env({ providers: [flaky(2)], opts: { settings: { order: ['pollinations'], keys: {}, comic: { gen: { retries: 1 } } } } });
+  const r1 = await generateComic(one.project, one.opts);
+  assert.equal(r1.failed, 1); // 1 retry is not enough for 2 failures
+  assert.equal(one.project.pages.flatMap((p) => p.panels)[0].status, 'error');
+});
+
+test('createProject: review default comes from the comic.gen.review setting', () => {
+  assert.equal(createProject('A').reviewBeforeImages, false);
+  assert.equal(createProject('A', { review: true }).reviewBeforeImages, true);
+});

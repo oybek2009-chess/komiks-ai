@@ -4,6 +4,14 @@ import { fitText } from './bubbles.js';
 export const FONT_FAMILY = 'system-ui, "Segoe UI", Arial, sans-serif';
 export const BUBBLE_FONT_WEIGHT = 700;
 export const INK = '#1d1d28';
+export const BUBBLE_FONTS = {
+  comic: FONT_FAMILY,
+  sans: 'Arial, sans-serif',
+  serif: 'Georgia, serif',
+  hand: '"Comic Sans MS", "Segoe Print", cursive',
+};
+export const FONT_SCALES = { S: 0.85, M: 1, L: 1.2 };
+export const FIT_MAX = 32; // lettering size the text fit starts from at scale 1
 export const STROKE = 4;
 export const MIN_W = 0.12;
 export const MIN_H = 0.08;
@@ -127,10 +135,19 @@ function shoutPoints(w, h, spikes = 12) {
 // opts.tail: 'left' (default, the original look) | 'right' | 'center' | 'none' (first of a linked pair).
 export const CAPTION_FILL = '#fbf3dc';
 const CAPTION_LW = 2;
+// Lettering look from "Komiks ko'rinishi" (comicsettings.js comicLook().bubble); the defaults
+// draw the original bubbles exactly. radius: percent of the speech bubble's corner radius.
+export const DEFAULT_BUBBLE_STYLE = Object.freeze({
+  fontFamily: FONT_FAMILY, fontScale: 1, fill: '#ffffff', ink: INK, radius: 100,
+  captionFill: CAPTION_FILL, captionInk: INK, captionPos: 'top',
+});
+const styleOf = (style) => ({ ...DEFAULT_BUBBLE_STYLE, ...style });
+const inkOf = (kind, st) => (kind === 'caption' ? st.captionInk : st.ink);
 
-export function bubbleShape(kind, w, h, { tail = 'left' } = {}) {
+export function bubbleShape(kind, w, h, { tail = 'left', style } = {}) {
+  const st = styleOf(style);
   const sw = STROKE / 2;
-  const white = '#ffffff';
+  const white = st.fill;
   if (kind === 'narration') {
     return {
       shapes: [{ type: 'rect', x: sw, y: sw, w: w - STROKE, h: h - STROKE, r: 0, fill: '#fff1a8', stroke: true }],
@@ -140,7 +157,7 @@ export function bubbleShape(kind, w, h, { tail = 'left' } = {}) {
   if (kind === 'caption') {
     const c = CAPTION_LW / 2;
     return {
-      shapes: [{ type: 'rect', x: c, y: c, w: w - CAPTION_LW, h: h - CAPTION_LW, r: 0, fill: CAPTION_FILL, stroke: true, lw: CAPTION_LW }],
+      shapes: [{ type: 'rect', x: c, y: c, w: w - CAPTION_LW, h: h - CAPTION_LW, r: 0, fill: st.captionFill, stroke: true, lw: CAPTION_LW }],
       text: { x: 14, y: 8, w: Math.max(1, w - 28), h: Math.max(1, h - 16) },
     };
   }
@@ -161,7 +178,7 @@ export function bubbleShape(kind, w, h, { tail = 'left' } = {}) {
     return { shapes, text: { x: w * 0.14, y: bh * 0.14, w: Math.max(1, w * 0.72), h: Math.max(1, bh * 0.72) } };
   }
   // speech (default)
-  const r = Math.min(26, bh * 0.3);
+  const r = (Math.min(26, bh * 0.3) * st.radius) / 100;
   const pad = Math.max(8, Math.min(w, bh) * 0.06) + r * 0.3;
   const body = { type: 'rect', x: sw, y: sw, w: w - STROKE, h: bh - STROKE, r, fill: white, stroke: true };
   const text = { x: pad, y: pad, w: Math.max(1, w - 2 * pad), h: Math.max(1, bh - 2 * pad) };
@@ -186,25 +203,29 @@ export function bubbleShape(kind, w, h, { tail = 'left' } = {}) {
 }
 
 // Font of a dialogue kind: captions are italic regular, everything else bold upright.
-export function bubbleFont(kind) {
+export function bubbleFont(kind, style) {
+  const fontFamily = styleOf(style).fontFamily;
   return kind === 'caption'
-    ? { fontStyle: 'italic', fontWeight: 400, fontFamily: FONT_FAMILY }
-    : { fontStyle: 'normal', fontWeight: BUBBLE_FONT_WEIGHT, fontFamily: FONT_FAMILY };
+    ? { fontStyle: 'italic', fontWeight: 400, fontFamily }
+    : { fontStyle: 'normal', fontWeight: BUBBLE_FONT_WEIGHT, fontFamily };
 }
+
+// Largest lettering size the text fit tries first (the font-size setting scales it).
+export const fitMax = (style) => Math.round(FIT_MAX * styleOf(style).fontScale);
 
 // Full layout for one dialogue line inside a panel of panelW x panelH (page pixels).
 // measure(text, px, font) -> width; opts.upper: comic uppercase lettering.
-export function bubbleLayout(d, panelW, panelH, measure, { upper = false } = {}) {
+export function bubbleLayout(d, panelW, panelH, measure, { upper = false, style } = {}) {
   const w = Math.max(1, d.w * panelW);
   const h = Math.max(1, d.h * panelH);
-  const { shapes, text } = bubbleShape(d.kind, w, h, d.tail ? { tail: d.tail } : {});
-  const font = bubbleFont(d.kind);
+  const { shapes, text } = bubbleShape(d.kind, w, h, { ...(d.tail ? { tail: d.tail } : {}), style });
+  const font = bubbleFont(d.kind, style);
   const raw = String(d.text ?? '');
-  const fit = fitText(upper ? raw.toUpperCase() : raw, { w: text.w, h: text.h }, (t, px) => measure(t, px, font), { min: Number.isFinite(d.minPx) ? Math.min(MIN_BUBBLE_FONT, d.minPx) : MIN_BUBBLE_FONT });
+  const fit = fitText(upper ? raw.toUpperCase() : raw, { w: text.w, h: text.h }, (t, px) => measure(t, px, font), { max: fitMax(style), min: Number.isFinite(d.minPx) ? Math.min(MIN_BUBBLE_FONT, d.minPx) : MIN_BUBBLE_FONT });
   const lh = fit.fontPx * 1.2;
   const top = text.y + (text.h - fit.lines.length * lh) / 2;
   const lines = fit.lines.map((t, i) => ({ text: t, x: text.x + text.w / 2, y: top + (i + 0.5) * lh }));
-  return { x: d.x * panelW, y: d.y * panelH, w, h, shapes, fontPx: fit.fontPx, overflow: fit.overflow, lines, ...font };
+  return { x: d.x * panelW, y: d.y * panelH, w, h, shapes, fontPx: fit.fontPx, overflow: fit.overflow, lines, ink: inkOf(d.kind, styleOf(style)), ...font };
 }
 
 // Body centre of a bubble box in panel pixels (speech bodies leave room for the tail).
@@ -239,6 +260,13 @@ export const SFX_FONT = 'Impact, "Arial Black", "Haettenschweiler", "Franklin Go
 export const SFX_WEIGHT = 900;
 export const SFX_COLORS = ['#ff6a00', '#ff2d2d', '#ffd400', '#ff8c1a'];
 export const SFX_MAX = 12;
+// Fill/outline per palette; classic keeps the word's own colour and the ink outline.
+export const SFX_PALETTES = {
+  classic: null,
+  mono: { fill: '#ffffff', outline: '#000000' },
+  fire: { fill: '#ffd400', outline: '#c1121f' },
+  cool: { fill: '#7fe7ff', outline: '#0b3d91' },
+};
 const SFX_OVER = 0.08; // how far an SFX may stick out of its panel (fraction)
 
 export function clampRotation(deg, max = 12) {
@@ -310,15 +338,17 @@ export function sfxFontFit(unit, w, h, rot = 0, skew = 0) {
 
 // Canvas/SVG layout of one SFX in panel pixels; the text is centred at (cx, cy) and transformed
 // by rotate(rot) then skewX(skew).
-export function sfxLayout(s, panelW, panelH, measure) {
+export function sfxLayout(s, panelW, panelH, measure, { rotate = true, palette = 'classic' } = {}) {
   const w = s.w * panelW, h = s.h * panelH;
   const font = { fontStyle: 'normal', fontWeight: SFX_WEIGHT, fontFamily: SFX_FONT };
   const unit = Math.max(1e-6, measure(s.text, 100, font) / 100);
-  const fontPx = sfxFontFit(unit, w, h, s.rot, s.skew);
+  const rot = rotate ? s.rot : 0; // SFX rotate off: drawn level
+  const fontPx = sfxFontFit(unit, w, h, rot, s.skew);
+  const pal = SFX_PALETTES[palette] ?? null;
   return {
     text: s.text, cx: s.x * panelW + w / 2, cy: s.y * panelH + h / 2, x: s.x * panelW, y: s.y * panelH, w, h,
-    rot: s.rot, skew: s.skew, fontPx, font: SFX_FONT, weight: SFX_WEIGHT,
-    fill: s.color, outline: INK, lineWidth: Math.max(4, fontPx * 0.14),
+    rot, skew: s.skew, fontPx, font: SFX_FONT, weight: SFX_WEIGHT,
+    fill: pal?.fill ?? s.color, outline: pal?.outline ?? INK, lineWidth: Math.max(4, fontPx * 0.14),
   };
 }
 

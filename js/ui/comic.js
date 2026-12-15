@@ -176,12 +176,12 @@ export async function render(container, ctx) {
         // legacy rect panels clip their bubbles like the export does; SFX may still stick out
         const talk = poly ? p : el('div', { className: 'ptalk' });
         if (!poly) p.append(talk);
-        const redraw = mountConnectors(talk, panel, rect);
-        const constrain = (d) => fitBubbleBox(d, rect, limits.region, measureText, { upper: caps });
-        for (const d of panel.dialogue ?? []) mountBubble(talk, d, rect, { isLocked: locked, onChange: () => save(), onMove: redraw, upper: caps, constrain });
+        const redraw = mountConnectors(talk, panel, rect, look.bubble);
+        const constrain = (d) => fitBubbleBox(d, rect, limits.region, measureText, { upper: caps, style: look.bubble });
+        for (const d of panel.dialogue ?? []) mountBubble(talk, d, rect, { isLocked: locked, onChange: () => save(), onMove: redraw, upper: caps, style: look.bubble, constrain });
         if (sfx.length && look.sfx) {
           panel.sfx = sfx;
-          for (const s of sfx) mountSfx(p, s, rect, { isLocked: locked, onChange: () => save(), constrain: (v) => fitSfx(v, rect, limits.sfxRegion) });
+          for (const s of sfx) mountSfx(p, s, rect, { isLocked: locked, onChange: () => save(), constrain: (v) => fitSfx(v, rect, limits.sfxRegion), look });
         }
       }
       const pbar = el('div', { className: 'pbar' },
@@ -217,6 +217,7 @@ export async function render(container, ctx) {
       sheet.style.setProperty('--pborder-k', String(look.border / BORDER));
       sheet.style.setProperty('--pborder-c', look.borderColor);
       sheet.style.setProperty('--sfx-k', String(look.sfxScale));
+      sheet.style.setProperty('--prad-k', String(look.panelRadius / PAGE.width)); // rect panel corners, as a share of the page width
       // touch: a first tap on a panel shows its tools (hover does this on desktop)
       sheet.addEventListener('pointerdown', (e) => {
         if (e.pointerType !== 'touch') return;
@@ -225,7 +226,7 @@ export async function render(container, ctx) {
         hit?.classList.add('tools');
       });
       // lettering fitted to each panel's polygon exactly as render.js draws it (panelfit.js)
-      const fitted = fitPageOverlays(page.panels.slice(0, slots.length), slots, measureText, { upper: caps });
+      const fitted = fitPageOverlays(page.panels.slice(0, slots.length), slots, measureText, { upper: caps, style: look.bubble });
       page.panels.forEach((panel, i) => {
         if (!slots[i]) return;
         if (!reviewing) Object.assign(panel, fitted[i]);

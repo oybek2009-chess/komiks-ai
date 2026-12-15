@@ -8,6 +8,7 @@ import { pageSlots, paginate, assignTemplate, dynamicVariants, DYNAMIC_COUNTS } 
 import { uid } from './project.js';
 import { DEFAULTS } from './defaults.js';
 import { cleanScript } from './scriptdoc.js';
+import { genRetries } from './comicsettings.js';
 
 const DYNAMIC_DEFAULT = 'dyn';
 const NEED_INPUT = "Ssenariy yoki g'oya kiriting";
@@ -30,6 +31,7 @@ export async function generateComic(project, opts = {}) {
   } = opts;
   const list = Array.isArray(providers) ? providers : Object.values(providers);
   const order = settings.order ?? FALLBACK_ORDER;
+  const retries = genRetries(settings.comic); // "Komiks ko'rinishi": retries of a failed panel image
 
   const targetedOnly = Array.isArray(panelIds);
   const imagesOnly = targetedOnly || mode === 'missing' || mode === 'images' || mode === 'allOneProvider';
@@ -125,7 +127,18 @@ export async function generateComic(project, opts = {}) {
         }
         const seed = chars.find((c) => c.seed != null)?.seed ?? seedFromId(panel.id);
         const prompt = buildImagePrompt(panel, project);
-        const { value, provider } = await chain.run('image', (p) => p.generateImage(prompt, { settings, refs, rect, seed, signal }));
+        let attempt = 0;
+        let out;
+        for (;;) {
+          try {
+            out = await chain.run('image', (p) => p.generateImage(prompt, { settings, refs, rect, seed, signal }));
+            break;
+          } catch (err) {
+            if (isAbort(err) || signal?.aborted || chain.allExhausted() || attempt >= retries) throw err;
+            attempt++;
+          }
+        }
+        const { value, provider } = out;
         panel.imageId = await saveImage(value);
         panel.provider = provider;
         panel.status = 'done';

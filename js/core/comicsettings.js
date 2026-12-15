@@ -1,7 +1,7 @@
 // "Komiks ko'rinishi" settings (settings.comic in localStorage, project.page per project).
 // Pure: defaults, validation and the derived values the layout, renderer and export use.
 // The defaults reproduce the original fixed page exactly (1600x2263, margin 48, gutter 24).
-import { INK } from './comicmath.js';
+import { INK, CAPTION_FILL, BUBBLE_FONTS, FONT_SCALES, SFX_PALETTES, DEFAULT_BUBBLE_STYLE } from './comicmath.js';
 
 export const PAGE_PRESETS = {
   a4p: { label: 'A4 tik', width: 1600, height: 2263, pdf: { format: 'a4', orientation: 'portrait' } },
@@ -17,15 +17,17 @@ export const QUALITY_LONG = { fast: 768, balanced: 1024, best: 1536 };
 export const TEMPLATE_CHOICES = ['dyn', 1, 2, 3, 4, 6];
 
 export const LIMITS = {
-  margin: [0, 80], gutter: [4, 40], border: [0, 12], perPage: [2, 6],
+  margin: [0, 80], gutter: [4, 40], border: [0, 12], perPage: [2, 6], bubbleRadius: [0, 100], panelRadius: [0, 40], retries: [0, 3],
 };
 
 export const COMIC_DEFAULTS = Object.freeze({
   page: Object.freeze({ preset: 'a4p', margin: 48, gutter: 24, bg: 'white', bgCustom: '#ffffff' }),
-  panel: Object.freeze({ border: 6, borderColor: INK, angle: 'mid', template: 'dyn', perPage: 4 }),
-  sfx: Object.freeze({ enabled: true, size: 'M' }),
+  panel: Object.freeze({ border: 6, borderColor: INK, angle: 'mid', template: 'dyn', perPage: 4, radius: 0 }),
+  bubble: Object.freeze({ font: 'comic', fontScale: 'M', fill: '#ffffff', ink: INK, radius: 100 }),
+  caption: Object.freeze({ fill: CAPTION_FILL, ink: INK, position: 'top' }),
+  sfx: Object.freeze({ enabled: true, size: 'M', rotate: true, palette: 'classic' }),
   export: Object.freeze({ pngScale: 1, filename: '{nom}' }),
-  gen: Object.freeze({ quality: 'balanced' }),
+  gen: Object.freeze({ quality: 'balanced', review: false, retries: 0 }),
 });
 
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
@@ -40,7 +42,7 @@ function int(v, [lo, hi], d) {
 export function normalizeComicSettings(raw) {
   const r = obj(raw);
   const D = COMIC_DEFAULTS;
-  const p = obj(r.page), k = obj(r.panel), s = obj(r.sfx), e = obj(r.export), g = obj(r.gen);
+  const p = obj(r.page), k = obj(r.panel), s = obj(r.sfx), e = obj(r.export), g = obj(r.gen), b = obj(r.bubble), c = obj(r.caption);
   const tpl = TEMPLATE_CHOICES.includes(k.template) ? k.template : D.panel.template;
   const name = typeof e.filename === 'string' && e.filename.trim() ? e.filename.trim().slice(0, 80) : D.export.filename;
   return {
@@ -57,16 +59,35 @@ export function normalizeComicSettings(raw) {
       angle: oneOf(k.angle, Object.keys(ANGLE_LEVELS), D.panel.angle),
       template: tpl,
       perPage: int(k.perPage, LIMITS.perPage, D.panel.perPage),
+      radius: int(k.radius, LIMITS.panelRadius, D.panel.radius),
+    },
+    bubble: {
+      font: oneOf(b.font, Object.keys(BUBBLE_FONTS), D.bubble.font),
+      fontScale: oneOf(b.fontScale, Object.keys(FONT_SCALES), D.bubble.fontScale),
+      fill: color(b.fill, D.bubble.fill),
+      ink: color(b.ink, D.bubble.ink),
+      radius: int(b.radius, LIMITS.bubbleRadius, D.bubble.radius),
+    },
+    caption: {
+      fill: color(c.fill, D.caption.fill),
+      ink: color(c.ink, D.caption.ink),
+      position: oneOf(c.position, ['top', 'bottom'], D.caption.position),
     },
     sfx: {
       enabled: typeof s.enabled === 'boolean' ? s.enabled : D.sfx.enabled,
       size: oneOf(s.size, Object.keys(SFX_SIZES), D.sfx.size),
+      rotate: typeof s.rotate === 'boolean' ? s.rotate : D.sfx.rotate,
+      palette: oneOf(s.palette, Object.keys(SFX_PALETTES), D.sfx.palette),
     },
     export: {
       pngScale: int(e.pngScale, [1, 3], D.export.pngScale),
       filename: name,
     },
-    gen: { quality: oneOf(g.quality, Object.keys(QUALITY_LONG), D.gen.quality) },
+    gen: {
+      quality: oneOf(g.quality, Object.keys(QUALITY_LONG), D.gen.quality),
+      review: typeof g.review === 'boolean' ? g.review : D.gen.review,
+      retries: int(g.retries, LIMITS.retries, D.gen.retries),
+    },
   };
 }
 
@@ -99,9 +120,19 @@ export function pageBg(comic, projectPage) {
 // Drawing options shared by the comic screen and render.js.
 export function comicLook(comic, projectPage) {
   const c = normalizeComicSettings(comic);
-  return { bg: pageBg(c, projectPage), border: c.panel.border, borderColor: c.panel.borderColor, sfx: c.sfx.enabled, sfxScale: SFX_SIZES[c.sfx.size] };
+  return {
+    bg: pageBg(c, projectPage), border: c.panel.border, borderColor: c.panel.borderColor, panelRadius: c.panel.radius,
+    sfx: c.sfx.enabled, sfxScale: SFX_SIZES[c.sfx.size], sfxRotate: c.sfx.rotate, sfxPalette: c.sfx.palette,
+    bubble: {
+      ...DEFAULT_BUBBLE_STYLE,
+      fontFamily: BUBBLE_FONTS[c.bubble.font], fontScale: FONT_SCALES[c.bubble.fontScale], fill: c.bubble.fill, ink: c.bubble.ink,
+      radius: c.bubble.radius, captionFill: c.caption.fill, captionInk: c.caption.ink, captionPos: c.caption.position,
+    },
+  };
 }
 
+// How often a failed panel image is retried (generate.js); 0 = today's behaviour.
+export const genRetries = (comic) => normalizeComicSettings(comic).gen.retries;
 export const sfxScale = (size) => SFX_SIZES[size] ?? 1;
 export const qualityLongSide = (q) => QUALITY_LONG[q] ?? QUALITY_LONG.balanced;
 export const pdfFormat = (preset) => (PAGE_PRESETS[preset] ?? PAGE_PRESETS.a4p).pdf;

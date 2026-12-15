@@ -1,7 +1,7 @@
 import {
   bubbleLayout, moveBox, resizeBox, toFraction, defaultBubbleBox, INK, STROKE,
   connectorLayout, linkedPairs, sfxLayout, moveSfx, resizeSfx, placeSfx, clampSfx, SFX_MAX,
-  dragIntent, LONG_PRESS_MS,
+  dragIntent, LONG_PRESS_MS, DEFAULT_BUBBLE_STYLE,
 } from '../core/comicmath.js';
 import { measureText } from '../export/render.js';
 import { el } from './common.js';
@@ -14,8 +14,8 @@ const svgEl = (tag, attrs) => {
   return e;
 };
 
-function shapeNode(s) {
-  const common = { fill: s.fill, stroke: s.stroke ? INK : 'none', 'stroke-width': s.lw ?? STROKE, 'stroke-linejoin': 'round' };
+function shapeNode(s, ink = INK) {
+  const common = { fill: s.fill, stroke: s.stroke ? ink : 'none', 'stroke-width': s.lw ?? STROKE, 'stroke-linejoin': 'round' };
   if (s.type === 'rect') return svgEl('rect', { ...common, x: s.x, y: s.y, width: s.w, height: s.h, rx: s.r, ry: s.r });
   if (s.type === 'ellipse') return svgEl('ellipse', { ...common, cx: s.cx, cy: s.cy, rx: s.rx, ry: s.ry });
   if (s.type === 'circle') return svgEl('circle', { ...common, cx: s.cx, cy: s.cy, r: s.r });
@@ -27,10 +27,10 @@ export function bubbleSvg(layout) {
   const svg = svgEl('svg', { viewBox: `0 0 ${layout.w} ${layout.h}`, preserveAspectRatio: 'none', width: '100%', height: '100%' });
   svg.style.overflow = 'hidden';
   svg.style.display = 'block';
-  for (const s of layout.shapes) svg.append(shapeNode(s));
+  for (const s of layout.shapes) svg.append(shapeNode(s, layout.ink));
   for (const l of layout.lines) {
     const t = svgEl('text', {
-      x: l.x, y: l.y, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: INK,
+      x: l.x, y: l.y, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: layout.ink ?? INK,
       'font-size': layout.fontPx, 'font-weight': layout.fontWeight, 'font-family': layout.fontFamily, 'font-style': layout.fontStyle,
     });
     t.textContent = l.text;
@@ -88,7 +88,7 @@ function trackDrag(e, panelEl, isLocked, snapshot, immediate, apply, onDone) {
 // Draggable, resizable bubble over a panel. Box values are fractions of the panel (0..1).
 // panelEl: the positioned panel element; rect: page-pixel size of the panel.
 // constrain(d) -> box keeps it inside the panel polygon (panelfit.js).
-export function mountBubble(panelEl, d, rect, { isLocked, onChange, onMove = () => {}, upper = false, constrain = () => ({}) }) {
+export function mountBubble(panelEl, d, rect, { isLocked, onChange, onMove = () => {}, upper = false, style, constrain = () => ({}) }) {
   const box = el('div', { className: 'bubble' });
   const handle = el('div', { className: 'bubble-handle', title: "O'lchamini o'zgartirish" });
   box.append(handle);
@@ -96,7 +96,7 @@ export function mountBubble(panelEl, d, rect, { isLocked, onChange, onMove = () 
   function draw() {
     Object.assign(box.style, { left: `${d.x * 100}%`, top: `${d.y * 100}%`, width: `${d.w * 100}%`, height: `${d.h * 100}%` });
     box.firstChild?.tagName === 'svg' && box.firstChild.remove();
-    box.prepend(bubbleSvg(bubbleLayout(d, rect.w, rect.h, measureText, { upper })));
+    box.prepend(bubbleSvg(bubbleLayout(d, rect.w, rect.h, measureText, { upper, style })));
   }
 
   const track = (e, apply, immediate) => trackDrag(e, panelEl, isLocked, () => ({ ...d }), immediate,
@@ -109,13 +109,13 @@ export function mountBubble(panelEl, d, rect, { isLocked, onChange, onMove = () 
 }
 
 // Bars joining linked bubbles (same SVG geometry as render.js drawConnector); redraw() after moves.
-export function mountConnectors(panelEl, panel, rect) {
+export function mountConnectors(panelEl, panel, rect, style = DEFAULT_BUBBLE_STYLE) {
   const svg = svgEl('svg', { viewBox: `0 0 ${rect.w} ${rect.h}`, preserveAspectRatio: 'none', class: 'connectors' });
   svg.setAttribute('aria-hidden', 'true');
   function redraw() {
     svg.replaceChildren(...linkedPairs(panel.dialogue).map(([a, b]) => svgEl('polygon', {
       points: connectorLayout(a, b, rect.w, rect.h).points.map((p) => p.join(',')).join(' '),
-      fill: '#ffffff', stroke: INK, 'stroke-width': STROKE, 'stroke-linejoin': 'round',
+      fill: style.fill, stroke: style.ink, 'stroke-width': STROKE, 'stroke-linejoin': 'round',
     })));
   }
   redraw();
@@ -141,7 +141,7 @@ export function sfxSvg(l) {
 
 // Draggable, resizable sound effect; may stick out of the panel a little.
 // constrain(s) -> s keeps it inside the page and the panel's allowed overflow.
-export function mountSfx(panelEl, s, rect, { isLocked, onChange, constrain = (v) => v }) {
+export function mountSfx(panelEl, s, rect, { isLocked, onChange, constrain = (v) => v, look = {} }) {
   const box = el('div', { className: 'sfx' });
   box.setAttribute('aria-label', `Ovoz effekti: ${s.text}`);
   const handle = el('div', { className: 'bubble-handle', title: "O'lchamini o'zgartirish" });
@@ -149,7 +149,7 @@ export function mountSfx(panelEl, s, rect, { isLocked, onChange, constrain = (v)
   function draw() {
     Object.assign(box.style, { left: `${s.x * 100}%`, top: `${s.y * 100}%`, width: `${s.w * 100}%`, height: `${s.h * 100}%` });
     box.firstChild?.tagName === 'svg' && box.firstChild.remove();
-    box.prepend(sfxSvg(sfxLayout(s, rect.w, rect.h, measureText)));
+    box.prepend(sfxSvg(sfxLayout(s, rect.w, rect.h, measureText, { rotate: look.sfxRotate, palette: look.sfxPalette })));
   }
   const track = (e, apply, immediate) => trackDrag(e, panelEl, isLocked, () => ({ ...s }), immediate,
     (start, fx, fy) => { Object.assign(s, constrain({ ...apply(start, fx, fy), manual: true })); draw(); }, onChange);
