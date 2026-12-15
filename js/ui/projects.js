@@ -4,7 +4,7 @@ import { coverImageId, projectInitial, nameFromIdea, clampPanelCount } from '../
 import { DEFAULTS } from '../core/defaults.js';
 import { downloadProjectJSON, withBusy } from '../export/export.js';
 import { confirmDialog, toast } from './dialogs.js';
-import { el, field, chipGroup, screenTitle, subline, requestAutoStart } from './common.js';
+import { el, field, chipGroup, screenTitle, subline, requestAutoStart, templateChips } from './common.js';
 import { statusCard } from './statusCard.js';
 import { iconButton, busyTarget } from './icons.js';
 import { attachIdeaAssist } from './ideaAssist.js';
@@ -103,7 +103,7 @@ export async function render(container, ctx) {
     project.idea = text;
     project.panelCountTarget = clampPanelCount(count.value);
     project.defaultTemplate = template;
-    project.pages[0].template = template;
+    if (template !== 'dyn') project.pages[0].template = template;
     project.language = lang.value;
     await saveProject(project);
     requestAutoStart(project.id);
@@ -156,8 +156,8 @@ export async function render(container, ctx) {
   const count = el('input', { type: 'number', min: 1, max: 24, value: 8 });
   count.setAttribute('aria-label', 'Kadrlar soni (1-24)');
   count.onchange = () => { count.value = clampPanelCount(count.value); };
-  let template = 4;
-  const templates = chipGroup('Sahifa shabloni', DEFAULTS.templates.map((n) => [n, String(n)]), template, (n) => { template = n; }, { small: true });
+  let template = 'dyn';
+  const templates = chipGroup('Sahifa shabloni', templateChips(), template, (n) => { template = n; }, { small: true });
   const lang = el('select');
   lang.setAttribute('aria-label', 'Til');
   for (const [v, t] of [['uz', "O'zbekcha"], ['en', 'English'], ['ru', 'Русский']]) lang.append(el('option', { value: v, textContent: t, selected: v === DEFAULTS.language }));

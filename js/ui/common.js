@@ -1,3 +1,4 @@
+import { DEFAULTS } from '../core/defaults.js';
 import { getProject, saveProject } from '../store/db.js';
 import { debounce } from '../core/uihelpers.js';
 import { toast } from './dialogs.js';
@@ -53,6 +54,11 @@ export async function projectScreen(container, ctx, title, build, variant = '') 
 }
 
 // Segmented chip group (buttons with aria-pressed). onPick(value) is called on change.
+// Project-level page template chips: the legacy grids plus DINAMIK (dynamic layouts, the default).
+export function templateChips() {
+  return [...DEFAULTS.templates.map((n) => [n, String(n)]), ['dyn', 'DINAMIK']];
+}
+
 export function chipGroup(label, options, current, onPick, { small = false, disabled = false } = {}) {
   const group = el('div', { className: `seg${small ? ' small' : ''}`, role: 'group' });
   group.setAttribute('aria-label', label);

@@ -1,5 +1,6 @@
-import { PAGE, panelRects } from '../core/layout.js';
-import { confirmPlan, runActions, templateOptions, runSteps, stageLabel } from '../core/comicmath.js';
+import { PAGE, pageSlots, pageBackground, isDynamic, dynamicVariants, assignTemplate, DYNAMIC_COUNTS } from '../core/layout.js';
+import { confirmPlan, runActions, templateOptions, runSteps, stageLabel, fadeBands, normalizeSfxList, INK } from '../core/comicmath.js';
+import { BORDER, INSET_OUTLINE, INSET_RING } from '../export/render.js';
 import { generateComic } from '../core/generate.js';
 import { PROVIDERS } from '../ai/providers/index.js';
 import { getImage, saveImage, saveProject, imageURL } from '../store/db.js';
@@ -7,7 +8,7 @@ import { loadSettings } from '../store/settings.js';
 import { confirmPaidFor } from './aiRun.js';
 import { confirmDialog, toast } from './dialogs.js';
 import { downloadPagePNG, downloadPDF, withBusy } from '../export/export.js';
-import { mountBubble, openPanelEditor } from './bubbleEditor.js';
+import { mountBubble, mountConnectors, mountSfx, openPanelEditor } from './bubbleEditor.js';
 import { el, chipGroup, projectScreen, takeAutoStart, projectChanged, subline } from './common.js';
 import { reviewState } from '../core/uihelpers.js';
 import { icon, iconButton, busyTarget } from './icons.js';
@@ -86,37 +87,102 @@ export async function render(container, ctx) {
     root.append(status, banner, el('div', { className: 'stage-bg' }, pagesBox),
       el('div', { className: 'actionbar' }, big, progress, wrap));
 
-    function panelEl(page, panel, rect, index) {
-      const p = el('div', { className: 'panel' });
+    const NS = 'http://www.w3.org/2000/svg';
+    const svgEl = (tag, attrs) => {
+      const e = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+      return e;
+    };
+    const pct = (v, total) => `${(v / total) * 100}%`;
+
+    // Panel border drawn like render.js: a 6px polygon stroke, or the inset's white ring over a dark outline.
+    function borderSvg(slot) {
+      const r = slot.box;
+      const svg = svgEl('svg', { viewBox: `0 0 ${r.w} ${r.h}`, preserveAspectRatio: 'none', class: 'pborder' });
+      svg.setAttribute('aria-hidden', 'true');
+      const points = slot.pts.map(([x, y]) => `${x - r.x},${y - r.y}`).join(' ');
+      const line = (stroke, width) => svgEl('polygon', { points, fill: 'none', stroke, 'stroke-width': width, 'stroke-linejoin': 'miter' });
+      if (slot.inset) svg.append(line(INK, INSET_OUTLINE), line('#ffffff', INSET_RING));
+      else svg.append(line(INK, BORDER));
+      return svg;
+    }
+
+    // Frameless panels fade into the page with the same four bands render.js paints.
+    function fadeEl(box, bg) {
+      const dirs = ['to right', 'to left', 'to bottom', 'to top'];
+      const layers = fadeBands(box, bg).map((b, i) => `linear-gradient(${dirs[i]}, ${b.from}, ${b.to}) `
+        + `${pct(b.x - box.x, box.w)} ${pct(b.y - box.y, box.h)} / ${pct(b.w, box.w)} ${pct(b.h, box.h)} no-repeat`);
+      const fade = el('div', { className: 'pfade' });
+      fade.style.background = layers.reverse().join(', '); // CSS paints the first layer on top
+      return fade;
+    }
+
+    function panelEl(page, panel, slot, index, caps) {
+      const rect = slot.box;
+      const poly = !slot.rect;
+      const sfx = normalizeSfxList(panel.sfx);
+      const p = el('div', { className: `panel${poly ? ' poly' : ''}${slot.frameless ? ' frameless' : ''}${slot.inset ? ' inset' : ''}${sfx.length ? ' has-sfx' : ''}` });
       Object.assign(p.style, {
         left: `${(rect.x / PAGE.width) * 100}%`, top: `${(rect.y / PAGE.height) * 100}%`,
         width: `${(rect.w / PAGE.width) * 100}%`, height: `${(rect.h / PAGE.height) * 100}%`,
       });
+      let host = p;
+      if (poly) {
+        p.style.zIndex = String(slot.z + 1);
+        host = el('div', { className: 'pclip' });
+        host.style.clipPath = `polygon(${slot.pts.map(([x, y]) => `${pct(x - rect.x, rect.w)} ${pct(y - rect.y, rect.h)}`).join(', ')})`;
+        p.append(host);
+      }
       if (panel.imageId) {
         const img = el('img', { alt: panel.description ?? '', draggable: false });
-        p.append(img);
+        host.append(img);
         imageURL(panel.imageId).then((u) => { if (u && !disposed) img.src = u; });
       } else {
-        p.append(reviewing && panel.status !== 'error'
+        host.append(reviewing && panel.status !== 'error'
           ? reviewText(panel, index)
           : el('div', { className: `empty${panel.status === 'error' ? ' error' : ''}`, textContent: panel.status === 'error' ? (panel.error || 'Xatolik') : `Kadr ${index + 1}` }));
       }
+      if (slot.frameless) host.append(fadeEl(rect, pageBackground(page)));
+      if (poly && !slot.frameless) p.append(borderSvg(slot));
       if (panel.provider) p.append(el('span', { className: 'badge', textContent: panel.provider }));
       // while reviewing, the dialogue is listed as text in the frame instead of drawn as bubbles
-      if (!reviewing) for (const d of panel.dialogue ?? []) mountBubble(p, d, rect, { isLocked: locked, onChange: () => save() });
+      if (!reviewing) {
+        const redraw = mountConnectors(p, panel, rect);
+        for (const d of panel.dialogue ?? []) mountBubble(p, d, rect, { isLocked: locked, onChange: () => save(), onMove: redraw, upper: caps });
+        if (sfx.length) {
+          panel.sfx = sfx;
+          for (const s of sfx) mountSfx(p, s, rect, { isLocked: locked, onChange: () => save() });
+        }
+      }
       p.append(el('div', { className: 'pbar' },
         iconButton('redraw', 'Qayta chizish', { className: 'light', disabled: locked(), onclick: () => run('images', [panel.id]) }),
         iconButton('edit', 'Tahrir', { className: 'light', disabled: locked(), onclick: () => openPanelEditor(project, panel, () => { draw(); save(); }) })));
       return p;
     }
 
-    function pageEl(page, n) {
-      const rects = panelRects(page.template);
+    // DINAMIK chip: picks a fitting dynamic layout; pressed again it shuffles to another variant.
+    function nextDynamic(page, pages) {
+      const variants = dynamicVariants(page.panels.length);
+      if (isDynamic(page.template)) {
+        const i = variants.findIndex((v) => v.id === page.template);
+        return variants[(i + 1) % variants.length].id;
+      }
+      const idx = pages.indexOf(page);
+      const prev = pages[idx - 1]?.template;
+      return assignTemplate(page.panels, variants, idx + 1, isDynamic(prev) ? prev : null);
+    }
+
+    function pageEl(page, n, pages, caps) {
+      const slots = pageSlots(page.template);
       const sheet = el('div', { className: 'page' });
-      page.panels.forEach((panel, i) => { if (rects[i]) sheet.append(panelEl(page, panel, rects[i], i)); });
-      const templates = chipGroup(`${n}-sahifa shabloni`,
-        templateOptions(page.panels.length, page.template).map((t) => [t, String(t)]), page.template,
-        (t) => { page.template = t; draw(); save(); }, { small: true, disabled: locked() });
+      sheet.style.background = pageBackground(page);
+      page.panels.forEach((panel, i) => { if (slots[i]) sheet.append(panelEl(page, panel, slots[i], i, caps)); });
+      const dyn = DYNAMIC_COUNTS.includes(page.panels.length);
+      const current = isDynamic(page.template) ? 'dyn' : page.template;
+      const options = templateOptions(page.panels.length, page.template).map((t) => [t, String(t)]);
+      if (dyn) options.push(['dyn', 'DINAMIK']);
+      const templates = chipGroup(`${n}-sahifa shabloni`, options, current,
+        (t) => { page.template = t === 'dyn' ? nextDynamic(page, pages) : t; draw(); save(); }, { small: true, disabled: locked() });
       const png = el('button', { type: 'button', className: 'icon-pill', disabled: locked() }, icon('download', 18), el('span', { textContent: 'PNG' }));
       png.setAttribute('aria-label', 'PNG yuklab olish');
       png.title = 'PNG yuklab olish';
@@ -147,8 +213,9 @@ export async function render(container, ctx) {
       const n = pages.reduce((k, pg) => k + pg.panels.length, 0);
       bannerText.textContent = `/ Ko'rib chiqish — ${n} ta kadr tayyor. Matn va tavsiflarni tekshiring, kerak bo'lsa tahrirlang, so'ng rasmlarni chizing.`;
       drawBtn.disabled = locked();
+      const caps = loadSettings().comicCaps;
       pagesBox.replaceChildren(...(pages.length
-        ? pages.map((pg, i) => pageEl(pg, i + 1))
+        ? pages.map((pg, i) => pageEl(pg, i + 1, pages, caps))
         : [emptyState()]));
       const list = runActions(project);
       actions.replaceChildren(...list.map((a) =>

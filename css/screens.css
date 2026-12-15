@@ -241,3 +241,14 @@ textarea.is-generating { font-family: var(--mono); letter-spacing: .06em; border
 textarea.is-generating::placeholder { color: var(--accent); opacity: 1; animation: idea-blink 1s steps(2) infinite; }
 @keyframes idea-blink { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { textarea.is-generating::placeholder { animation: none; } }
+
+/* Dynamic (polygon) panels: same geometry as render.js */
+.panel.poly { border: 0; background: none; overflow: visible; }
+.panel.has-sfx { overflow: visible; }
+.pclip { position: absolute; inset: 0; background: #e4e1d6; overflow: hidden; }
+.pfade, .pborder, .connectors { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.pborder, .connectors { overflow: visible; }
+.connectors { z-index: 1; }
+.sfx { position: absolute; z-index: 3; cursor: move; touch-action: none; user-select: none; }
+.sfx:hover .bubble-handle { opacity: 1; }
+.sfx-line .row input { flex: 1; font-family: Impact, "Arial Black", sans-serif; letter-spacing: .04em; text-transform: uppercase; }

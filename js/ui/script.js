@@ -1,11 +1,10 @@
-import { DEFAULTS } from '../core/defaults.js';
 import { buildScriptPrompt } from '../ai/prompts.js';
 import { updateProject } from '../store/db.js';
 import { clampPanelCount, setScript } from '../core/uihelpers.js';
 import { runAi } from './aiRun.js';
 import { toast } from './dialogs.js';
 import { attachIdeaAssist } from './ideaAssist.js';
-import { el, field, chipGroup, projectScreen, requestAutoStart, projectChanged, subline } from './common.js';
+import { el, field, chipGroup, templateChips, projectScreen, requestAutoStart, projectChanged, subline } from './common.js';
 
 export function render(container, ctx) {
   return projectScreen(container, ctx, 'Ssenariy', (root, project, save) => {
@@ -13,7 +12,7 @@ export function render(container, ctx) {
     const script = el('textarea', { rows: 16, value: project.script ?? '', placeholder: 'Ssenariy matni...' });
     const count = el('input', { type: 'number', min: 1, max: 24, value: project.panelCountTarget ?? 8 });
     count.setAttribute('aria-label', 'Kadrlar soni (1-24)');
-    const template = chipGroup('Sahifa shabloni', DEFAULTS.templates.map((n) => [n, String(n)]), project.defaultTemplate,
+    const template = chipGroup('Sahifa shabloni', templateChips(), project.defaultTemplate,
       (n) => { project.defaultTemplate = n; save(); updateSub(); });
     const review = el('input', { type: 'checkbox', checked: !!project.reviewBeforeImages });
     const lang = el('select');
@@ -22,7 +21,7 @@ export function render(container, ctx) {
     const ai = el('button', { className: 'primary', textContent: 'AI bilan yozish' });
     const assist = attachIdeaAssist(idea, { getLanguage: () => project.language });
     const sub = subline();
-    const updateSub = () => { sub.textContent = `> ${project.panelCountTarget ?? 8} kadr // ${project.defaultTemplate ?? '-'} shablon`; };
+    const updateSub = () => { sub.textContent = `> ${project.panelCountTarget ?? 8} kadr // ${project.defaultTemplate === 'dyn' ? 'DINAMIK' : project.defaultTemplate ?? '-'} shablon`; };
     updateSub();
     root.querySelector('h1').after(sub);
 

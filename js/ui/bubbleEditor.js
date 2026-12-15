@@ -1,4 +1,7 @@
-import { bubbleLayout, moveBox, resizeBox, toFraction, defaultBubbleBox, FONT_FAMILY, BUBBLE_FONT_WEIGHT, INK, STROKE } from '../core/comicmath.js';
+import {
+  bubbleLayout, moveBox, resizeBox, toFraction, defaultBubbleBox, INK, STROKE,
+  connectorLayout, linkedPairs, sfxLayout, moveSfx, resizeSfx, placeSfx, clampSfx, SFX_MAX,
+} from '../core/comicmath.js';
 import { measureText } from '../export/render.js';
 import { el } from './common.js';
 import { iconButton } from './icons.js';
@@ -11,7 +14,7 @@ const svgEl = (tag, attrs) => {
 };
 
 function shapeNode(s) {
-  const common = { fill: s.fill, stroke: s.stroke ? INK : 'none', 'stroke-width': STROKE, 'stroke-linejoin': 'round' };
+  const common = { fill: s.fill, stroke: s.stroke ? INK : 'none', 'stroke-width': s.lw ?? STROKE, 'stroke-linejoin': 'round' };
   if (s.type === 'rect') return svgEl('rect', { ...common, x: s.x, y: s.y, width: s.w, height: s.h, rx: s.r, ry: s.r });
   if (s.type === 'ellipse') return svgEl('ellipse', { ...common, cx: s.cx, cy: s.cy, rx: s.rx, ry: s.ry });
   if (s.type === 'circle') return svgEl('circle', { ...common, cx: s.cx, cy: s.cy, r: s.r });
@@ -27,7 +30,7 @@ export function bubbleSvg(layout) {
   for (const l of layout.lines) {
     const t = svgEl('text', {
       x: l.x, y: l.y, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: INK,
-      'font-size': layout.fontPx, 'font-weight': BUBBLE_FONT_WEIGHT, 'font-family': FONT_FAMILY,
+      'font-size': layout.fontPx, 'font-weight': layout.fontWeight, 'font-family': layout.fontFamily, 'font-style': layout.fontStyle,
     });
     t.textContent = l.text;
     svg.append(t);
@@ -37,7 +40,7 @@ export function bubbleSvg(layout) {
 
 // Draggable, resizable bubble over a panel. Box values are fractions of the panel (0..1).
 // panelEl: the positioned panel element; rect: page-pixel size of the panel.
-export function mountBubble(panelEl, d, rect, { isLocked, onChange }) {
+export function mountBubble(panelEl, d, rect, { isLocked, onChange, onMove = () => {}, upper = false }) {
   const box = el('div', { className: 'bubble' });
   const handle = el('div', { className: 'bubble-handle', title: "O'lchamini o'zgartirish" });
   box.append(handle);
@@ -45,7 +48,7 @@ export function mountBubble(panelEl, d, rect, { isLocked, onChange }) {
   function draw() {
     Object.assign(box.style, { left: `${d.x * 100}%`, top: `${d.y * 100}%`, width: `${d.w * 100}%`, height: `${d.h * 100}%` });
     box.firstChild?.tagName === 'svg' && box.firstChild.remove();
-    box.prepend(bubbleSvg(bubbleLayout(d, rect.w, rect.h, measureText)));
+    box.prepend(bubbleSvg(bubbleLayout(d, rect.w, rect.h, measureText, { upper })));
   }
 
   function track(e, apply) {
@@ -60,6 +63,7 @@ export function mountBubble(panelEl, d, rect, { isLocked, onChange }) {
     const move = (ev) => {
       Object.assign(d, apply(start, toFraction(ev.clientX - sx, pw), toFraction(ev.clientY - sy, ph)));
       draw();
+      onMove();
     };
     const up = () => {
       target.removeEventListener('pointermove', move);
@@ -81,11 +85,92 @@ export function mountBubble(panelEl, d, rect, { isLocked, onChange }) {
   return box;
 }
 
-const KINDS = [['speech', 'Gap'], ['thought', "O'y"], ['shout', 'Baqiriq'], ['narration', 'Muallif']];
+// Bars joining linked bubbles (same SVG geometry as render.js drawConnector); redraw() after moves.
+export function mountConnectors(panelEl, panel, rect) {
+  const svg = svgEl('svg', { viewBox: `0 0 ${rect.w} ${rect.h}`, preserveAspectRatio: 'none', class: 'connectors' });
+  svg.setAttribute('aria-hidden', 'true');
+  function redraw() {
+    svg.replaceChildren(...linkedPairs(panel.dialogue).map(([a, b]) => svgEl('polygon', {
+      points: connectorLayout(a, b, rect.w, rect.h).points.map((p) => p.join(',')).join(' '),
+      fill: '#ffffff', stroke: INK, 'stroke-width': STROKE, 'stroke-linejoin': 'round',
+    })));
+  }
+  redraw();
+  panelEl.append(svg);
+  return redraw;
+}
+
+// SVG of one SFX in its own box (text centred, rotate then skewX, like render.js drawSfx).
+export function sfxSvg(l) {
+  const svg = svgEl('svg', { viewBox: `0 0 ${l.w} ${l.h}`, preserveAspectRatio: 'none', width: '100%', height: '100%' });
+  svg.style.overflow = 'visible';
+  svg.style.display = 'block';
+  const t = svgEl('text', {
+    x: 0, y: 0, transform: `translate(${l.w / 2} ${l.h / 2}) rotate(${l.rot}) skewX(${l.skew})`,
+    'text-anchor': 'middle', 'dominant-baseline': 'central', fill: l.fill, stroke: l.outline,
+    'stroke-width': l.lineWidth, 'stroke-linejoin': 'round', 'paint-order': 'stroke',
+    'font-size': l.fontPx, 'font-weight': l.weight, 'font-family': l.font,
+  });
+  t.textContent = l.text;
+  svg.append(t);
+  return svg;
+}
+
+// Draggable, resizable sound effect; may stick out of the panel a little.
+export function mountSfx(panelEl, s, rect, { isLocked, onChange }) {
+  const box = el('div', { className: 'sfx' });
+  box.setAttribute('aria-label', `Ovoz effekti: ${s.text}`);
+  const handle = el('div', { className: 'bubble-handle', title: "O'lchamini o'zgartirish" });
+  box.append(handle);
+  function draw() {
+    Object.assign(box.style, { left: `${s.x * 100}%`, top: `${s.y * 100}%`, width: `${s.w * 100}%`, height: `${s.h * 100}%` });
+    box.firstChild?.tagName === 'svg' && box.firstChild.remove();
+    box.prepend(sfxSvg(sfxLayout(s, rect.w, rect.h, measureText)));
+  }
+  function track(e, apply) {
+    if (isLocked()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const pw = panelEl.clientWidth, ph = panelEl.clientHeight;
+    const start = { ...s };
+    const sx = e.clientX, sy = e.clientY;
+    const target = e.currentTarget;
+    target.setPointerCapture(e.pointerId);
+    const move = (ev) => { Object.assign(s, apply(start, toFraction(ev.clientX - sx, pw), toFraction(ev.clientY - sy, ph))); draw(); };
+    const up = () => {
+      for (const k of ['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) target.removeEventListener(k, k === 'pointermove' ? move : up);
+      onChange();
+    };
+    target.addEventListener('pointermove', move);
+    for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) target.addEventListener(k, up);
+  }
+  box.addEventListener('pointerdown', (e) => track(e, moveSfx));
+  handle.addEventListener('pointerdown', (e) => track(e, resizeSfx));
+  draw();
+  panelEl.append(box);
+  return box;
+}
+
+const KINDS = [['speech', 'Gap'], ['thought', "O'y"], ['shout', 'Baqiriq'], ['narration', 'Muallif'], ['caption', 'Izoh']];
 
 // Modal editing a panel's description and dialogue lines; calls onSave() after applying.
 export function openPanelEditor(project, panel, onSave) {
   const lines = (panel.dialogue ?? []).map((d) => ({ ...d }));
+  const effects = (panel.sfx ?? []).map((s) => ({ ...s }));
+  const sfxList = el('div', { className: 'lines' });
+  function drawSfxRows() {
+    sfxList.replaceChildren(...effects.map((s, i) => {
+      const text = el('input', { type: 'text', value: s.text, maxLength: SFX_MAX, placeholder: 'BAM!' });
+      text.setAttribute('aria-label', 'Ovoz effekti matni');
+      text.oninput = () => { s.text = text.value; };
+      const del = iconButton('trash', "O'chirish", { className: 'danger', onclick: () => { effects.splice(i, 1); drawSfxRows(); } });
+      return el('div', { className: 'line sfx-line' }, el('div', { className: 'row' }, text, del));
+    }));
+  }
+  const addSfx = el('button', {
+    type: 'button', className: 'add-line', textContent: "+ Ovoz effekti (SFX)",
+    onclick: () => { effects.push(placeSfx(lines, 'BAM!', effects.length + lines.length * 7 + 1)); drawSfxRows(); },
+  });
   const overlay = el('div', { className: 'overlay' });
   const dialog = el('div', { className: 'dialog wide', role: 'dialog' });
   dialog.setAttribute('aria-modal', 'true');
@@ -128,15 +213,23 @@ export function openPanelEditor(project, panel, onSave) {
     onclick: () => {
       panel.description = desc.value.trim();
       panel.dialogue = lines.filter((l) => l.text.trim()).map((l) => ({ ...l, text: l.text.trim() }));
+      // a removed line breaks its link; the first line can never be linked
+      panel.dialogue.forEach((l, i) => {
+        if (l.link && (i === 0 || panel.dialogue[i - 1].characterId !== l.characterId)) delete l.link;
+        if (l.tail === 'none' && !panel.dialogue[i + 1]?.link) delete l.tail;
+      });
+      panel.sfx = effects.map(clampSfx).filter(Boolean);
       close();
       onSave();
     },
   });
   drawLines();
+  drawSfxRows();
   dialog.append(
     el('h2', { textContent: 'Kadrni tahrirlash' }),
     el('label', { className: 'field' }, el('span', { textContent: 'Tavsif (rasm uchun)' }), desc),
     el('h2', { textContent: 'Dialoglar' }), list, add,
+    el('h2', { textContent: 'Ovoz effektlari' }), sfxList, addSfx,
     el('div', { className: 'actions' }, el('button', { textContent: 'Bekor qilish', onclick: close }), save));
   overlay.append(dialog);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
