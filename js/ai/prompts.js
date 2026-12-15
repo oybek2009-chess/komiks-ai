@@ -4,7 +4,7 @@ const PARSE_ERROR = "AI javobini tushunib bo'lmadi";
 // FLUX has no negative prompt and tends to draw whatever words a prompt names, so image prompts
 // describe a wordless picture up front and keep only a short no-writing clause at the end.
 const WORDLESS = 'Wordless illustration, pure visual storytelling.';
-const NO_WRITING = 'Pure artwork, no writing.';
+const NO_WRITING = 'Pure artwork, no lettering, no signature, no watermark.';
 const KINDS = new Set(['speech', 'thought', 'shout', 'narration']);
 const LANG_NAMES = { uz: 'Uzbek (Latin script)', en: 'English', ru: 'Russian' };
 
@@ -17,12 +17,23 @@ export function buildScriptPrompt(idea, language, panelCountTarget) {
 }
 
 export function buildSplitPrompt(project) {
+  const hasChars = (project.characters ?? []).length > 0;
   const chars = (project.characters ?? []).map((c) => `- ${c.name}: ${c.description ?? ''}`).join('\n') || '- (none)';
   const locs = (project.locations ?? []).map((l) => `- ${l.name}: ${l.description ?? ''}`).join('\n') || '- (none)';
+  const lang = langName(project.language);
   return 'Split the comic script below into panels. Reply with JSON only, no prose, no code fences, in exactly this shape:\n'
-    + '{"panels":[{"description":"<English scene>","characters":["<name>"],"location":"<name>|null",'
-    + '"dialogue":[{"character":"<name>|null","text":"<in ' + langName(project.language) + '>","kind":"speech|thought|shout|narration"}]}]}\n'
-    + `Produce exactly ${project.panelCountTarget} panels. Use only the character and location names listed below.\n`
+    + (hasChars
+      ? '{"characters":[],'
+      : '{"characters":[{"name":"<name>","look":"<English visual description: age, gender, hair, clothing, distinguishing marks>"}],')
+    + '"panels":[{"description":"<short summary in ' + lang + '>",'
+    + '"scene":"<English visual description of what is visible>","characters":["<name>"],"location":"<name>|null",'
+    + '"dialogue":[{"character":"<name>|null","text":"<in ' + lang + '>","kind":"speech|thought|shout|narration"}]}]}\n'
+    + `Produce exactly ${project.panelCountTarget} panels.\n`
+    + 'Rules for "scene": plain English for an image generator. Describe every visible person by age, look and clothing '
+    + '(not by name), plus the setting, the action and the camera framing. No dialogue, no quoted text, no written words or signs.\n'
+    + (hasChars
+      ? 'Use only the character and location names listed below.\n'
+      : 'List every recurring character of the script in "characters" with one consistent English look, and use exactly those names in the panels. Use only the location names listed below.\n')
     + `Characters:\n${chars}\nLocations:\n${locs}\n\nScript:\n${project.script ?? ''}`;
 }
 
@@ -78,7 +89,7 @@ export function parsePanels(text, project) {
     if (!p || typeof p.description !== 'string' || !p.description.trim()) continue;
     const characterIds = [];
     for (const n of Array.isArray(p.characters) ? p.characters : []) {
-      const c = byName(project.characters, n);
+      const c = byName(project.characters, n) ?? (project.characters ?? []).find((x) => x.id === n);
       if (c && !characterIds.includes(c.id)) characterIds.push(c.id);
     }
     const dialogue = [];
@@ -95,6 +106,7 @@ export function parsePanels(text, project) {
     panels.push({
       id: uid(),
       description: p.description.trim(),
+      scene: typeof p.scene === 'string' && sanitizeScene(p.scene) ? sanitizeScene(p.scene) : null,
       characterIds,
       locationId: byName(project.locations, p.location)?.id ?? null,
       dialogue,
@@ -105,22 +117,79 @@ export function parsePanels(text, project) {
   return panels;
 }
 
-export function buildImagePrompt(panel, project) {
-  const parts = [WORDLESS, `Comic book panel. Style: ${project.style}.`, `Scene: ${panel.description}.`];
-  const loc = (project.locations ?? []).find((l) => l.id === panel.locationId);
-  if (loc) parts.push(`Location: ${loc.name}${loc.description ? ' - ' + loc.description : ''}.`);
-  for (const id of panel.characterIds ?? []) {
-    const c = (project.characters ?? []).find((x) => x.id === id);
-    if (c) parts.push(`Character ${c.name}: ${characterLook(c)}.`);
+// Text that must never reach an image prompt: quoted strings ("…", “…”, «…», ‘…’, '…') and
+// speech introduced by a verb and a colon ("he says: …"). FLUX draws such words as lettering.
+const SPEECH = /\b(?:says?|said|saying|shouts?|shouted|yells?|yelled|whispers?|whispered|asks?|asked|replies|replied|thinks?|thought|exclaims?|exclaimed|screams?|screamed|announces?|announced)\s*:[^.!?\n]*/gi;
+const QUOTED = /"[^"]*"|“[^”]*”|«[^»]*»|„[^“”]*[“”]|‘[^’]*’|(?<=^|[\s(])'[^']+'(?=$|[\s.,!?;:)])/g;
+const SCENE_MAX = 600;
+
+export function sanitizeScene(text) {
+  return String(text ?? '')
+    .replace(SPEECH, '')
+    .replace(QUOTED, '')
+    .replace(/\s+([.,!?;:])/g, '$1')
+    .replace(/([,;:])(?:\s*[,;:])+/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, SCENE_MAX)
+    .trim();
+}
+
+// Names can be drawn as lettering, so image prompts describe people by look only.
+function withoutNames(text, characters) {
+  let out = text;
+  for (const c of characters ?? []) {
+    const name = String(c.name ?? '').trim();
+    if (name.length < 2) continue;
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}'])${esc}(?![\\p{L}\\p{N}])('s)?`, 'giu'), 'the character$1');
   }
-  parts.push(`Keep characters visually consistent. ${NO_WRITING}`);
+  return out;
+}
+
+const COUNT_WORDS = ['', 'one person', 'two people', 'three people', 'four people', 'five people', 'six people'];
+const peopleCount = (n) => COUNT_WORDS[n] ?? `${n} people`;
+const lookOf = (c) => sanitizeScene(characterLook(c)).replace(/[.\s]+$/, '');
+
+export function buildImagePrompt(panel, project) {
+  const chars = (panel.characterIds ?? [])
+    .map((id) => (project.characters ?? []).find((x) => x.id === id)).filter(Boolean);
+  const parts = [WORDLESS, `Comic book panel. Style: ${project.style}.`];
+  if (chars.length) {
+    const people = chars.length === 1 ? lookOf(chars[0]) : chars.map((c, i) => `(${i + 1}) ${lookOf(c)}`).join('; ');
+    parts.push(`The image shows exactly ${peopleCount(chars.length)}: ${people}.`);
+  }
+  // panel.scene is the English visual description from the split step; dialogue is never used.
+  const scene = withoutNames(sanitizeScene(panel.scene || panel.description || ''), project.characters).replace(/[.\s]+$/, '');
+  if (scene) parts.push(`Scene: ${scene}.`);
+  const loc = (project.locations ?? []).find((l) => l.id === panel.locationId);
+  if (loc) parts.push(`Location: ${sanitizeScene(`${loc.name}${loc.description ? ' - ' + loc.description : ''}`)}.`);
+  parts.push('Leave clear empty space in the upper part of the frame.');
+  if (chars.length) parts.push('Keep characters visually consistent.');
+  parts.push(NO_WRITING);
   return parts.join(' ');
 }
 
 // One person only: "sheet"/"turnaround" wording made FLUX draw several different people.
 export function buildCharacterSheetPrompt(character, style) {
   return `${WORDLESS} Single character portrait of one person only, full body, front view, standing, centered, plain white background. Style: ${style}. `
-    + `Character ${character.name}: ${characterLook(character)}. ${NO_WRITING}`;
+    + `The person: ${lookOf(character)}. ${NO_WRITING}`;
+}
+
+// Characters the split step proposes when the project has none (English looks, marked auto).
+export function parseAutoCharacters(text, rand = Math.random) {
+  const list = extractJson(text)?.characters;
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const c of list) {
+    const name = typeof c?.name === 'string' ? c.name.trim() : '';
+    const look = parseVisualDescription(typeof c?.look === 'string' ? c.look : c?.description);
+    if (!name || !look || seen.has(name.toLowerCase()) || out.length >= 12) continue;
+    seen.add(name.toLowerCase());
+    out.push({ id: uid(), name, description: look, visual: look, visualSource: look, refImageId: null, seed: 1 + Math.floor(rand() * 999999), auto: true });
+  }
+  return out;
 }
 
 // Image models ignore Uzbek/Russian, so character descriptions are rewritten into English

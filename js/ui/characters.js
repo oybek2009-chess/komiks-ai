@@ -110,7 +110,8 @@ export function render(container, ctx) {
       } });
       return el('article', { className: 'card char-card' },
         thumb, field('Ismi', name), field('Tavsif', desc),
-        el('p', { className: 'muted seed' }, `Seed: ${c.seed}`, marker),
+        el('p', { className: 'muted seed' }, `Seed: ${c.seed}`,
+          ...(c.auto ? [el('span', { className: 'auto-tag', textContent: 'auto', title: 'Ssenariydan avtomatik yaratilgan' })] : []), marker),
         el('div', { className: 'row card-actions' }, gen, keep, upload, el('span', { className: 'spacer' }), del), file);
     }
 

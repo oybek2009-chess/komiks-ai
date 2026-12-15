@@ -14,7 +14,7 @@ test('sheet prompt asks for exactly one person, no turnaround wording', () => {
   assert.match(pr, /^Wordless illustration/);
   assert.match(pr, /Single character portrait of one person only, full body, front view, standing, centered, plain white background/);
   assert.match(pr, /Style: manga/);
-  assert.match(pr, /no writing\.$/);
+  assert.match(pr, /no lettering, no signature, no watermark\.$/);
   assert.doesNotMatch(pr, /turnaround|several views|multiple views|reference sheet/i);
 });
 
@@ -55,7 +55,7 @@ test('buildImagePrompt prefers a fresh visual for character lines', () => {
     characters: [{ id: 'c1', name: 'john', description: UZ, visual: 'tall Korean man in a black mask', visualSource: UZ }],
   };
   const pr = buildImagePrompt({ description: 'john stands', characterIds: ['c1'] }, project);
-  assert.match(pr, /Character john: tall Korean man in a black mask\./);
+  assert.match(pr, /exactly one person: tall Korean man in a black mask/);
   assert.doesNotMatch(pr, /niqobli/);
 });
 

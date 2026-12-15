@@ -204,3 +204,4 @@ button.save-btn.is-saved::after { content: none; }
 .review-text p { margin: 0 0 4px; }
 .review-text .line-text { padding-left: 6px; border-left: 2px solid #1d1d28; }
 @media (hover: none) { .panel .review-text { padding-bottom: 46px; } }
+.auto-tag { padding: 2px 6px; border: 1px solid var(--line); color: var(--text); font: 700 .62rem/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }

@@ -83,7 +83,7 @@ test('image call gets rect, refs, seed of first character, settings', async () =
   assert.ok(gem[0].opts.rect.w > 0);
   assert.equal(gem[0].opts.settings, e.opts.settings);
   assert.match(gem[0].prompt, /wordless illustration/i);
-  assert.match(gem[0].prompt, /no writing\.$/);
+  assert.match(gem[0].prompt, /no lettering, no signature, no watermark\.$/);
   assert.doesNotMatch(gem[0].prompt, /speech bubbles|captions/i);
 });
 

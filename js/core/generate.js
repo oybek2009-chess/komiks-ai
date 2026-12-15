@@ -2,7 +2,7 @@ import { createChain } from '../ai/chain.js';
 import { PROVIDERS } from '../ai/providers/index.js';
 import {
   buildScriptPrompt, buildSplitPrompt, parsePanels, buildImagePrompt, buildCharacterSheetPrompt,
-  buildVisualDescriptionPrompt, parseVisualDescription, needsVisual,
+  buildVisualDescriptionPrompt, parseVisualDescription, needsVisual, parseAutoCharacters,
 } from '../ai/prompts.js';
 import { panelRects } from './layout.js';
 import { uid } from './project.js';
@@ -59,7 +59,13 @@ export async function generateComic(project, opts = {}) {
       progress('split', 0, 1, null, 'Panellarga bo\'linmoqda');
       const { value, provider } = await chain.run('text', (p) =>
         p.generateText(buildSplitPrompt(project), { settings, json: true, signal }));
-      const panels = parsePanels(value, project);
+      // No characters yet: adopt the ones the split step proposes (English looks, auto: true),
+      // so every panel prompt carries the same people. Existing characters are never replaced.
+      const before = project.characters;
+      const auto = before?.length ? [] : parseAutoCharacters(value);
+      if (auto.length) project.characters = auto;
+      let panels;
+      try { panels = parsePanels(value, project); } catch (e) { project.characters = before; throw e; }
       const size = project.defaultTemplate;
       const pages = [];
       for (let i = 0; i < panels.length; i += size) {

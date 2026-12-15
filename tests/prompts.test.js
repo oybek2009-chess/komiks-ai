@@ -59,6 +59,6 @@ function assertWordless(pr) {
   const head = pr.slice(0, 160);
   assert.match(head, /wordless illustration/i);
   assert.match(head, /^Wordless illustration/);
-  assert.match(pr, /no writing\.$/);
+  assert.match(pr, /no lettering, no signature, no watermark\.$/);
   assert.doesNotMatch(pr, /speech bubbles|captions/i);
 }
