@@ -4,7 +4,7 @@ import { obj, oneOf, bool, int } from '../core/norm.js';
 
 export const SETTINGS_KEY = 'komiks-ai:settings';
 const PROVIDERS = ['gemini', 'openai', 'pollinations']; // providers with keys/models
-const ORDERABLE = ['server', ...PROVIDERS];
+const ORDERABLE = ['server', ...PROVIDERS, 'pollinationsFree', 'horde'];
 
 // "Umumiy": defaults of new projects and app behaviour. The defaults are today's behaviour.
 export const PAGE_COUNT_LIMITS = [10, 30];
@@ -30,7 +30,8 @@ function normalizeGeneral(raw) {
 const normalizeDisabled = (v) => (Array.isArray(v) ? ORDERABLE.filter((p) => v.includes(p)) : []);
 
 // 'server' is added at the front when missing; Pollinations is always forced last;
-// unknown/duplicate entries dropped.
+// unknown/duplicate entries dropped. Ids missing from an older saved order (pollinationsFree,
+// horde) are appended in default order, so they land before Puter (which the chain puts last).
 export function normalizeOrder(order) {
   const given = Array.isArray(order) ? order : DEFAULTS.order;
   const base = given.includes('server') ? given : ['server', ...given];

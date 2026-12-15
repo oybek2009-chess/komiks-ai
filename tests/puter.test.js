@@ -99,10 +99,11 @@ test('chain: Puter is skipped without consent, asked once, and used after a yes'
   const p = failing('puter', { needsConsent: () => true });
   const seen = [];
   let asked = 0;
-  const no = createChain({ providers: [failing('server'), p, failing('pollinations')], order: ['server'], settings: {}, sleep: async () => {}, confirmConsent: async () => { asked++; return false; } });
+  const quotaServer = fake('server', { run: async () => { throw new ProviderError('q', { provider: 'server', kind: 'quota', retryAfter: 0 }); } });
+  const no = createChain({ providers: [quotaServer, p, failing('pollinations')], order: ['server'], settings: {}, sleep: async () => {}, confirmConsent: async () => { asked++; return false; } });
   await assert.rejects(no.run('image', async (x) => { seen.push(x.id); return x.run(); }));
   await assert.rejects(no.run('image', async (x) => { seen.push(x.id); return x.run(); }));
-  assert.deepEqual(seen, ['server', 'pollinations']); // Puter never ran; the second run finds everything spent
+  assert.deepEqual(seen, ['server', 'server', 'pollinations']); // quota retried once; Puter never ran; the second run finds everything spent
   assert.equal(asked, 1);
   const none = createChain({ providers: [p], order: [], settings: {}, sleep: async () => {} }); // no consent UI at all
   await assert.rejects(none.run('image', async () => 'never'));

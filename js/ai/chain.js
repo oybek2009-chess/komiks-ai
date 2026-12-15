@@ -2,6 +2,10 @@ import { ProviderError } from './errors.js';
 import { setRequestTimeout, TIMEOUT_MS } from './providers/http.js';
 
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A provider without generateText (AI Horde) is skipped for text; one with neither method (test
+// fakes) takes every capability.
+const METHOD = { text: 'generateText', image: 'generateImage' };
+const can = (p, capability) => !METHOD[capability] || !('generateText' in p || 'generateImage' in p) || typeof p[METHOD[capability]] === 'function';
 
 // The user-pays and anonymous routes always come last, in this order.
 const TAIL = ['puter', 'pollinations'];
@@ -17,15 +21,17 @@ export function createChain({ providers, order, settings, confirmPaid, confirmCo
   const ids = order.filter((id) => !TAIL.includes(id) && byId.has(id));
   for (const id of TAIL) if (byId.has(id)) ids.push(id);
   const exhausted = new Set();
+  const failKind = new Map(); // id -> kind of its latest failure
   const confirmed = new Map();
   let lastError = null;
 
-  async function usable(p) {
+  async function usable(p, capability) {
     if (exhausted.has(p.id) || !p.isConfigured(settings)) return false;
     if (p.needsConsent?.(settings)) {
       if (!confirmed.has(p.id)) {
-        // a refused prompt (e.g. a false NSFW flag) is not a used-up free limit: don't offer Puter for it
-        if (['blocked', 'badrequest', 'toolarge'].includes(lastError?.kind)) return false;
+        // Puter is offered only once every free route before it ran out of quota: a refused prompt,
+        // a server error or a timeout is not a used-up free limit
+        if (!freeRoutesSpent(p.id, capability)) return false;
         confirmed.set(p.id, Promise.resolve().then(() => confirmConsent(p)).then((v) => !!v, () => false));
       }
       if (!(await confirmed.get(p.id))) { exhausted.add(p.id); return false; }
@@ -39,12 +45,21 @@ export function createChain({ providers, order, settings, confirmPaid, confirmCo
     return true;
   }
 
+  // Every configured free provider ahead of id (that can do this capability) last failed with
+  // quota; paid ones don't count.
+  function freeRoutesSpent(id, capability) {
+    return ids.slice(0, ids.indexOf(id)).every((x) => {
+      const q = byId.get(x);
+      return q.paid || !can(q, capability) || !q.isConfigured(settings) || failKind.get(x) === 'quota';
+    });
+  }
+
   async function run(capability, fn) {
     let last = null;
     let prev = null;
     for (const id of ids) {
       const p = byId.get(id);
-      if (!(await usable(p))) continue;
+      if (!can(p, capability) || !(await usable(p, capability))) continue;
       if (prev && last) onSwitch(prev, id, last);
       prev = id;
       let attempt = 0;
@@ -55,7 +70,9 @@ export function createChain({ providers, order, settings, confirmPaid, confirmCo
           if (!(e instanceof ProviderError)) throw e;
           last = e;
           lastError = e;
-          if (e.kind === 'quota' && attempt === 0) {
+          failKind.set(id, e.kind);
+          // retried: the provider already waited out its rate limit once itself
+          if (e.kind === 'quota' && attempt === 0 && !e.retried) {
             attempt++;
             await sleep(Math.min(e.retryAfter ?? 5, 20) * 1000);
             if (exhausted.has(id)) break;

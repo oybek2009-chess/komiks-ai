@@ -30,9 +30,9 @@ test('mergeSettings: blank model name falls back to default', () => {
 });
 
 test('normalizeOrder: pollinations forced last, dupes/unknown dropped, missing added', () => {
-  assert.deepEqual(normalizeOrder(['pollinations', 'openai', 'gemini']), ['server', 'openai', 'gemini', 'pollinations']);
-  assert.deepEqual(normalizeOrder(['gemini', 'server', 'openai']), ['gemini', 'server', 'openai', 'pollinations']);
-  assert.deepEqual(normalizeOrder(['openai', 'openai', 'bogus']), ['server', 'openai', 'gemini', 'pollinations']);
+  assert.deepEqual(normalizeOrder(['pollinations', 'openai', 'gemini']), ['server', 'openai', 'gemini', 'pollinationsFree', 'horde', 'pollinations']);
+  assert.deepEqual(normalizeOrder(['gemini', 'server', 'openai']), ['gemini', 'server', 'openai', 'pollinationsFree', 'horde', 'pollinations']);
+  assert.deepEqual(normalizeOrder(['openai', 'openai', 'bogus']), ['server', 'openai', 'gemini', 'pollinationsFree', 'horde', 'pollinations']);
   assert.deepEqual(normalizeOrder('nope'), DEFAULTS.order);
 });
 

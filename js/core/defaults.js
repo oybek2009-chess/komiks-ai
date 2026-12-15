@@ -3,7 +3,9 @@ export const DEFAULT_PROXY_URL = 'https://komiks-ai-proxy.pb8074685.workers.dev'
 
 export const DEFAULTS = {
   proxyUrl: DEFAULT_PROXY_URL,
-  order: ['server', 'gemini', 'openai', 'pollinations'],
+  // free browser-direct routes (pollinationsFree, horde) come after the keyed ones; Puter and the
+  // keyed Pollinations are appended by the chain
+  order: ['server', 'gemini', 'openai', 'pollinationsFree', 'horde', 'pollinations'],
   models: {
     gemini: { text: 'gemini-3.5-flash', image: 'gemini-2.5-flash-image' },
     openai: { text: 'gpt-4.1-mini', image: 'gpt-image-1' },
